@@ -55,7 +55,7 @@ export default function SpinnerStatusModal({
           <div className="flex w-full justify-center pt-2">
             <svg
               viewBox="0 0 24 24"
-              className="h-11 w-11 shrink-0 animate-spin text-[var(--delta-red-text)]"
+              className="h-11 w-11 shrink-0 animate-spin text-[var(--delta-red)]"
               aria-hidden="true"
             >
               <circle

@@ -131,7 +131,7 @@ export default function DetailsFlightBoardList({
                 />
               </div>
               {flight.isStale ? (
-                <p className="m-0 text-[0.72rem] font-semibold uppercase tracking-[0.08em] text-[var(--delta-red-text)]">
+                <p className="m-0 text-[0.72rem] font-semibold uppercase tracking-[0.08em] text-[var(--delta-red)]">
                   Needs repair
                 </p>
               ) : null}

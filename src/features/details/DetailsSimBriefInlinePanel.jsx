@@ -357,7 +357,7 @@ export default function SimBriefInlinePanel({
           </div>
           <div className="grid grid-cols-2 gap-2">
             <Button
-              className="min-w-0 w-full !bg-[#237347] !text-white hover:!bg-[#1f6b42] dark:!bg-[#1F7A4D] dark:hover:!bg-[#25945D]"
+              className="min-w-0 w-full !bg-[#2D8C5A] !text-white hover:!bg-[#25774C] dark:!bg-[#1F7A4D] dark:hover:!bg-[#25945D]"
               variant={flight.isCompleted ? "ghost" : "success"}
               size="sm"
               onClick={() => onCompleteTourFlight(flight.boardEntryId)}
@@ -402,7 +402,7 @@ export default function SimBriefInlinePanel({
 
           <div className="grid gap-2 bp-1400:hidden">
             <Button
-              className="min-w-0 w-full !bg-[#237347] !text-white hover:!bg-[#1f6b42] dark:!bg-[#1F7A4D] dark:hover:!bg-[#25945D]"
+              className="min-w-0 w-full !bg-[#2D8C5A] !text-white hover:!bg-[#25774C] dark:!bg-[#1F7A4D] dark:hover:!bg-[#25945D]"
               variant={flight.isCompleted ? "ghost" : "success"}
               size="sm"
               onClick={() => onCompleteTourFlight(flight.boardEntryId)}
@@ -437,7 +437,7 @@ export default function SimBriefInlinePanel({
 
           <div className={generatedDesktopFinalActionRowClassName}>
             <Button
-              className="min-w-0 w-full !bg-[#237347] !text-white hover:!bg-[#1f6b42] dark:!bg-[#1F7A4D] dark:hover:!bg-[#25945D]"
+              className="min-w-0 w-full !bg-[#2D8C5A] !text-white hover:!bg-[#25774C] dark:!bg-[#1F7A4D] dark:hover:!bg-[#25945D]"
               variant={flight.isCompleted ? "ghost" : "success"}
               size="sm"
               onClick={() => onCompleteTourFlight(flight.boardEntryId)}
@@ -522,7 +522,7 @@ export default function SimBriefInlinePanel({
 
           <div className="grid gap-2 bp-1400:hidden">
             <Button
-              className="min-w-0 w-full !bg-[#237347] !text-white hover:!bg-[#1f6b42] dark:!bg-[#1F7A4D] dark:hover:!bg-[#25945D]"
+              className="min-w-0 w-full !bg-[#2D8C5A] !text-white hover:!bg-[#25774C] dark:!bg-[#1F7A4D] dark:hover:!bg-[#25945D]"
               variant={flight.isCompleted ? "ghost" : "success"}
               size="sm"
               onClick={() => onCompleteTourFlight(flight.boardEntryId)}
@@ -559,7 +559,7 @@ export default function SimBriefInlinePanel({
 
           <div className={generatedDesktopFinalActionRowClassName}>
             <Button
-              className="min-w-0 w-full !bg-[#237347] !text-white hover:!bg-[#1f6b42] dark:!bg-[#1F7A4D] dark:hover:!bg-[#25945D]"
+              className="min-w-0 w-full !bg-[#2D8C5A] !text-white hover:!bg-[#25774C] dark:!bg-[#1F7A4D] dark:hover:!bg-[#25945D]"
               variant={flight.isCompleted ? "ghost" : "success"}
               size="sm"
               onClick={() => onCompleteTourFlight(flight.boardEntryId)}

@@ -45,7 +45,7 @@ export default function ToursTable({
       onSelectRow={onSelectRow}
       onActivateRow={onActivateRow}
       getRowId={(row) => row.tourRowId}
-      getRowClassName={(row) => (row?.isCompleted ? "tour-row--completed" : "")}
+      getRowClassName={(row) => (row?.isCompleted ? "opacity-45" : "")}
       renderRowOverlay={renderCompletedRowOverlay}
       ariaLabel="Tour legs"
       rowActionHint={

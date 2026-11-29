@@ -5,16 +5,16 @@ import { applyOptionalColumnGroups, resolveColumnsForPreset } from "../data-tabl
 import { sortFlights } from "../../features/schedule/scheduleSort.selectors.js";
 
 describe("schedule airport indicators", () => {
-  it("preserves status labels and draws the indicator outside the cell layout", () => {
+  it("preserves status labels and the original indicators outside the cell layout", () => {
     const departure = getFlightTableColumns({
       addonAirports: new Set(["KATL", "KSEA"]),
       vatsimCoverageIndex: { coveredAirports: new Set(["KATL", "KJFK"]) }
     }).find((column) => column.key === "from");
 
     for (const [code, status, cue] of [
-      ["KATL", "Addon Airport & VATSIM ATC", "border-double"],
-      ["KSEA", "Addon Airport", "border-solid"],
-      ["KJFK", "VATSIM ATC", "border-dashed"],
+      ["KATL", "Addon Airport & VATSIM ATC", "border-[rgba(22,132,95,0.35)]"],
+      ["KSEA", "Addon Airport", "border-[rgba(47,143,203,0.35)]"],
+      ["KJFK", "VATSIM ATC", "border-[rgba(183,121,31,0.35)]"],
       ["ZZZZ", "Unknown Airport", "repeating-linear-gradient"]
     ]) {
       const row = { from: code, missingAirportIcaos: ["ZZZZ"] };
@@ -22,6 +22,7 @@ describe("schedule airport indicators", () => {
       const indicator = renderToStaticMarkup(departure.renderCell(row));
       expect(indicator).toContain("absolute -inset-x-1.5 -inset-y-1");
       expect(indicator).toContain(cue);
+      expect(indicator).not.toMatch(/border-(double|dashed|solid|\[3px\])/);
     }
     expect(departure.cellAriaLabel({ from: "KLAX" })).toBe("KLAX. Show departure airport info");
   });

@@ -25,17 +25,15 @@ function getAirportStatusBoxClassName({ addon, vatsim, missing = false }) {
     ].join(" ");
   }
 
-  // Each status also has its own border style (double, solid, dashed; hatched for unknown)
-  // so the chips are not told apart by hue alone (WCAG 1.4.1); borders are at least 3:1.
   if (addon && vatsim) {
-    return "border-[3px] border-double bg-[rgba(22,132,95,0.14)] border-[#16845F] dark:bg-[rgba(87,217,163,0.20)] dark:border-[#57D9A3]";
+    return "bg-[rgba(22,132,95,0.14)] border-[rgba(22,132,95,0.35)] dark:bg-[rgba(87,217,163,0.20)] dark:border-[rgba(87,217,163,0.42)]";
   }
 
   if (addon) {
-    return "border-solid bg-[rgba(47,143,203,0.14)] border-[#2F7DB3] dark:bg-[rgba(99,179,237,0.18)] dark:border-[#63B3ED]";
+    return "bg-[rgba(47,143,203,0.14)] border-[rgba(47,143,203,0.35)] dark:bg-[rgba(99,179,237,0.18)] dark:border-[rgba(99,179,237,0.40)]";
   }
 
-  return "border-dashed bg-[rgba(183,121,31,0.14)] border-[#A86A12] dark:bg-[rgba(246,197,109,0.18)] dark:border-[#F6C56D]";
+  return "bg-[rgba(183,121,31,0.14)] border-[rgba(183,121,31,0.35)] dark:bg-[rgba(246,197,109,0.18)] dark:border-[rgba(246,197,109,0.40)]";
 }
 
 // Text equivalent of the airport chip colors, used in accessible names (empty when no status applies).

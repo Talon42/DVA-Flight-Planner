@@ -137,7 +137,7 @@ function AirportFilter({ label, placeholder, inputPlaceholder, options, selected
         />
       </Field>
       {error ? (
-        <p id={errorId} className={cn("col-span-full m-0 text-[var(--delta-red-text)]", bodySmTextClassName)}>
+        <p id={errorId} className={cn("col-span-full m-0 text-[var(--delta-red)]", bodySmTextClassName)}>
           {error}
         </p>
       ) : null}
