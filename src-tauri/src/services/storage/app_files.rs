@@ -91,11 +91,15 @@ pub(crate) fn read(app: &AppHandle, key: &str) -> Result<Option<String>, String>
     let file = AppFile::parse(key)?;
     let path = path(app, file)?;
     recover_backup(file, &path)?;
-    if !path.is_file() {
-        return Ok(None);
+    // Only a genuinely missing file may trigger startup's first-run fallback.
+    let metadata = match fs::metadata(&path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(format!("Unable to read app storage metadata: {error}")),
+    };
+    if !metadata.is_file() {
+        return Err("App storage path is not a file.".to_string());
     }
-    let metadata = fs::metadata(&path)
-        .map_err(|error| format!("Unable to read app storage metadata: {error}"))?;
     validate_size(file, metadata.len())?;
     fs::read_to_string(path)
         .map(Some)

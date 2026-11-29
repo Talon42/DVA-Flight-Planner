@@ -347,7 +347,7 @@ export default function App() {
   } = appSettingsPersistence;
   const deferredFilters = useDeferredValue(filters);
   const deferredDutyFilters = useDeferredValue(dutyFilters);
-  const { isHydrating, isStartupReady, restoredUiState } = useAppBootstrap({
+  const { isHydrating, isStartupReady, restoredUiState, uiStateLoadFailed } = useAppBootstrap({
     activeFlightBoardId,
     deferredDutyFilters,
     deferredFilters,
@@ -876,6 +876,7 @@ export default function App() {
   const appUiStatePersistence = useAppUiStatePersistence({
     snapshot: uiStateSnapshot,
     isHydrating,
+    uiStateLoadFailed,
     flightBoards,
     setMapOptions,
     onError: handleUiStatePersistenceError
@@ -1348,6 +1349,7 @@ export default function App() {
     setPlannerControlsCollapsed((current) => !current);
 
   const appShellProps = {
+    uiStateLoadFailed,
     schedule,
     scheduleView,
     logbookProps: logbookWorkspace.mainProps,

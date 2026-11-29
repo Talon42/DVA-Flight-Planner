@@ -97,6 +97,19 @@ describe("DataTable focus across virtual windows and result changes", () => {
     fireEvent.click(airportButton("1"));
     expect(onAirport).toHaveBeenCalledWith(rows[1], expect.any(Object), expect.any(Object));
   });
+
+  it.each([true, false])("leaves focus outside after an intentional blur and refresh (virtualized=%s)", (virtualized) => {
+    const table = (result) => (
+      <DataTable rows={result} columns={columns} viewportWidth={1024} virtualized={virtualized} />
+    );
+    const { rerender } = render(table(rows.slice(0, 3)));
+    act(() => activeRow().focus());
+    act(() => document.activeElement.blur());
+    expect(document.activeElement).toBe(document.body);
+    rerender(table(rows.slice(1, 3)));
+    expect(document.activeElement).toBe(document.body);
+    expect(activeRow().textContent).toBe("1");
+  });
 });
 
 describe.each([true, false])("DataTable grid semantics (virtualized=%s)", (virtualized) => {

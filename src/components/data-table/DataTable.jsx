@@ -119,7 +119,7 @@ export default function DataTable({
   const [activeRow, setActiveRow] = useState(null);
   const [renderedRange, setRenderedRange] = useState(null);
   const pendingFocusRef = useRef(null);
-  const rowHadFocusRef = useRef(false);
+  const focusedRowControlRef = useRef(null);
   const previousRowsRef = useRef(rows);
   const [availableWidth, setAvailableWidth] = useState(0);
   // Uses the measured table width when available so label presets follow the panel, not the window.
@@ -217,9 +217,11 @@ export default function DataTable({
       focusMountedRow(pending.index);
       return;
     }
-    if (!pending && rowHadFocusRef.current && document.activeElement === document.body) {
+    // The body also receives focus after an intentional blur. Recover only a removed control.
+    const focusedControl = focusedRowControlRef.current;
+    if (!pending && focusedControl && !focusedControl.isConnected && document.activeElement === document.body) {
       if (!rows.length) {
-        rowHadFocusRef.current = false;
+        focusedRowControlRef.current = null;
         regionRef.current?.focus();
       } else if (rowsChanged) {
         focusRow(Math.max(0, rememberedIndex));
@@ -252,7 +254,6 @@ export default function DataTable({
   );
 
   const handleRowFocus = useCallback((index, id) => {
-    rowHadFocusRef.current = true;
     setActiveRow((current) => current?.index === index && current.id === id ? current : { index, id });
   }, []);
 
@@ -402,11 +403,12 @@ export default function DataTable({
         aria-label={`${ariaLabel} columns`}
         tabIndex={0}
         onFocus={(event) => {
-          if (!event.target.closest("[data-row-index]")) rowHadFocusRef.current = false;
+          focusedRowControlRef.current = event.target.closest("[data-row-index]") ? event.target : null;
         }}
         onBlur={(event) => {
-          if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) {
-            rowHadFocusRef.current = false;
+          if (event.relatedTarget || event.target.isConnected) {
+            focusedRowControlRef.current = null;
+            if (!event.currentTarget.contains(event.relatedTarget)) pendingFocusRef.current = null;
           }
         }}
       >

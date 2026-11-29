@@ -46,7 +46,13 @@ fn verify_json_file(path: &Path, expected: &Value) -> Result<(), String> {
 // Restores the prior complete value before application bootstrap can write defaults.
 pub(crate) fn recover_json_backup(final_path: &Path) -> Result<(), String> {
     let backup_path = sibling_path(final_path, ".bak")?;
-    if final_path.exists() || !backup_path.exists() {
+    if final_path
+        .try_exists()
+        .map_err(|error| format!("Unable to check JSON file: {error}"))?
+        || !backup_path
+            .try_exists()
+            .map_err(|error| format!("Unable to check JSON recovery backup: {error}"))?
+    {
         return Ok(());
     }
 

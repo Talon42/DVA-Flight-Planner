@@ -49,7 +49,8 @@ const DEFAULT_GETTING_STARTED_STATE = {
 
 // Rebuilds active-board entries against a fresh flight list so restored shortlist state stays valid.
 function reconcileBoardWithSchedule(currentBoard, nextFlights) {
-  const flightsById = new Map((nextFlights || []).map((flight) => [flight.flightId, flight]));
+  if (!nextFlights) return (currentBoard || []).map(normalizeBoardEntry).filter(Boolean);
+  const flightsById = new Map(nextFlights.map((flight) => [flight.flightId, flight]));
 
   return (currentBoard || [])
     .map((entry) => {
@@ -122,7 +123,7 @@ function normalizePersistedFlightBoards(uiState, flights) {
   if (!normalizedBoards.length) {
     const fallbackEntries = Array.isArray(uiState?.flightBoard)
       ? reconcileBoardWithSchedule(uiState.flightBoard, flights)
-      : deriveLegacyFlightBoard(flights);
+      : deriveLegacyFlightBoard(flights ?? []);
     normalizedBoards.push(createFlightBoard(DEFAULT_FLIGHT_BOARD_NAME, fallbackEntries));
   }
 
@@ -207,6 +208,7 @@ export function useAppBootstrap({
 } = {}) {
   const [isHydrating, setIsHydrating] = useState(true);
   const [restoredUiState, setRestoredUiState] = useState(null);
+  const [uiStateLoadFailed, setUiStateLoadFailed] = useState(false);
   const [shouldAwaitRestoredScheduleStartup, setShouldAwaitRestoredScheduleStartup] =
     useState(false);
   const [scheduleUiHydrated, setScheduleUiHydrated] = useState(false);
@@ -239,17 +241,27 @@ export function useAppBootstrap({
         readSavedSchedule(),
         readSavedUiState()
       ]);
-      const restoredSavedUiState =
-        uiStateResult.status === "fulfilled" && uiStateResult.value ? uiStateResult.value : null;
-
-      setRestoredUiState(restoredSavedUiState);
-
       if (cancelled) {
         return;
       }
 
+      const failedToReadUiState = uiStateResult.status === "rejected";
+      const restoredSavedUiState = failedToReadUiState ? null : uiStateResult.value;
+      setRestoredUiState(restoredSavedUiState);
+      setUiStateLoadFailed(failedToReadUiState);
+      if (failedToReadUiState) {
+        void logAppError("ui-state-hydrate-failed", uiStateResult.reason).catch(() => {});
+      }
+
       if (scheduleResult.status !== "fulfilled" || !scheduleResult.value?.flights?.length) {
         setMapOptions?.(normalizeMapOptions(restoredSavedUiState?.mapOptions));
+        // Keep board entries and flight IDs when the schedule is unavailable for reconciliation.
+        if (restoredSavedUiState) {
+          const { boards, activeBoardId } = normalizePersistedFlightBoards(restoredSavedUiState, null);
+          setFlightBoards(boards);
+          setActiveFlightBoardId(activeBoardId);
+          setTourProgress(restoredSavedUiState.tourProgress || {});
+        }
         if (restoredSavedUiState?.scheduleView === "logbook") {
           setScheduleView("logbook");
         }
@@ -281,7 +293,7 @@ export function useAppBootstrap({
 
       const savedSchedule = scheduleResult.value;
       const savedBounds = buildFilterBounds(savedSchedule.flights);
-      const savedUiState = restoredSavedUiState || savedSchedule.uiState || {};
+      const savedUiState = restoredSavedUiState || (!failedToReadUiState && savedSchedule.uiState) || {};
       const defaultBasicFilterSections = getDefaultBasicFilterSectionState(readViewportSize());
       setShouldAwaitRestoredScheduleStartup(true);
       setSchedule({
@@ -657,6 +669,7 @@ export function useAppBootstrap({
   return {
     hasRestoredScheduleStartupSettled,
     isHydrating,
+    uiStateLoadFailed,
     isStartupReady,
     restoredUiState,
     shouldAwaitRestoredScheduleStartup

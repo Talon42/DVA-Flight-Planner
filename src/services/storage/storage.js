@@ -665,32 +665,17 @@ export async function writeSavedSchedule(savedSchedule) {
 }
 
 export async function readSavedUiState() {
-  if (isTauriRuntime()) {
-    const text = await readAppStorageFile("uiState");
-    if (!text) {
-      return null;
-    }
+  const text = isTauriRuntime()
+    ? await readAppStorageFile("uiState")
+    : window.localStorage.getItem("flight-planner.ui-state");
+  if (text == null) return null;
 
-    try {
-      return JSON.parse(text);
-    } catch (error) {
-      await quarantineCorruptStorageFile(UI_STATE_FILE, "ui state", error);
-      await logCorruptStorageFileOnce("ui state", UI_STATE_FILE, error);
-      return null;
-    }
+  // Keep unreadable state in place so a later startup cannot mistake it for missing data.
+  const snapshot = JSON.parse(text);
+  if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) {
+    throw new Error("Saved planner state is not a JSON object.");
   }
-
-  const text = window.localStorage.getItem("flight-planner.ui-state");
-  if (!text) {
-    return null;
-  }
-
-  try {
-    return JSON.parse(text);
-  } catch (error) {
-    await logCorruptStorageFileOnce("ui state", "flight-planner.ui-state", error);
-    return null;
-  }
+  return snapshot;
 }
 
 export { saveUiState as writeSavedUiState } from "./uiState.storage.js";

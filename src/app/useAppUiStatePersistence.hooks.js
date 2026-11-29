@@ -25,6 +25,7 @@ function buildFlightBoardCacheSignature(boards = []) {
 export function useAppUiStatePersistence({
   snapshot,
   isHydrating,
+  uiStateLoadFailed,
   flightBoards,
   setMapOptions,
   onError
@@ -32,6 +33,8 @@ export function useAppUiStatePersistence({
   const snapshotRef = useRef(snapshot);
   const flightBoardCacheSignatureRef = useRef("");
   snapshotRef.current = snapshot;
+  // All save paths write complete snapshots, including immediate map and board saves.
+  const canSaveUiState = !isHydrating && !uiStateLoadFailed;
 
   const buildCurrentPayload = useCallback((overrides = {}) => ({
     ...snapshotRef.current,
@@ -49,12 +52,14 @@ export function useAppUiStatePersistence({
     snapshotRef.current = { ...snapshotRef.current, mapOptions: nextMapOptions };
     setMapOptions(nextMapOptions);
     void logAppDebug("map-options-changed", { previousMapOptions, nextMapOptions }).catch(() => {});
-    void saveUiStateImmediate(buildCurrentPayload({ mapOptions: nextMapOptions })).catch(onError);
-  }, [buildCurrentPayload, onError, setMapOptions]);
+    if (canSaveUiState) {
+      void saveUiStateImmediate(buildCurrentPayload({ mapOptions: nextMapOptions })).catch(onError);
+    }
+  }, [buildCurrentPayload, canSaveUiState, onError, setMapOptions]);
 
   const currentBoardSignature = buildFlightBoardCacheSignature(flightBoards);
   useEffect(() => {
-    if (isHydrating) {
+    if (!canSaveUiState) {
       flightBoardCacheSignatureRef.current = currentBoardSignature;
       return;
     }
@@ -71,11 +76,11 @@ export function useAppUiStatePersistence({
       cachedEntryCount: entries.filter((entry) => entry?.simbriefPlan || entry?.draftReportId || entry?.dvaDraftReportId).length
     });
     void saveUiStateImmediate(buildCurrentPayload({ flightBoards })).catch(onError);
-  }, [buildCurrentPayload, currentBoardSignature, flightBoards, isHydrating, onError]);
+  }, [buildCurrentPayload, canSaveUiState, currentBoardSignature, flightBoards, onError]);
 
   useDebouncedEffect(() => {
-    if (!isHydrating) void saveUiState(buildCurrentPayload()).catch(onError);
-  }, [snapshot, isHydrating, buildCurrentPayload, onError], 350);
+    if (canSaveUiState) void saveUiState(buildCurrentPayload()).catch(onError);
+  }, [snapshot, canSaveUiState, buildCurrentPayload, onError], 350);
 
   return { handleSetMapOptions };
 }

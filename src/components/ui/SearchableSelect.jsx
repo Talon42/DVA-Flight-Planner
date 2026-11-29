@@ -211,6 +211,7 @@ export function SearchableSelect({
   const valueId = `${reactId}-value`;
   const listId = `${reactId}-options`;
   const wasOpenRef = useRef(false);
+  const focusedPopupControlRef = useRef(null);
   const [overlayLayout, setOverlayLayout] = useState({
     compact: false,
     panelMaxHeight: null,
@@ -441,6 +442,24 @@ export function SearchableSelect({
       showPinnedSelectedOption
     ]
   );
+
+  useLayoutEffect(() => {
+    if (!isOpen) {
+      focusedPopupControlRef.current = null;
+      return;
+    }
+    const previous = focusedPopupControlRef.current;
+    const active = document.activeElement;
+    // Pinning or clearing a selection can remove the focused button while the popup stays open.
+    if (!previous || (previous.isConnected && !previous.matches(":disabled"))) return;
+    if (active !== document.body && active !== previous) return;
+    const panel = panelRef.current;
+    const target = panel?.querySelector("input.multi-select__search:not([disabled])") ||
+      optionsRef.current?.querySelector("button.multi-select__option:not([disabled])") ||
+      panel;
+    target?.focus();
+  }, [isOpen, selectedValues, visibleOrderedOptions]);
+
   // Measure the local overlay panel against the nearest host or trigger so dropdowns stay aligned.
   useLayoutEffect(() => {
     if (!isOpen || !panelRef.current || !optionsRef.current || (!isAnchoredPopover && !overlayHost)) {
@@ -849,6 +868,7 @@ export function SearchableSelect({
                   aria-modal="false"
                   aria-label={`Select ${label}`}
                   onClick={(event) => event.stopPropagation()}
+                  onFocus={(event) => { focusedPopupControlRef.current = event.target; }}
                   onKeyDown={handlePanelKeyDown}
                   style={{
                     ...(overlayLayout.popoverStyle || {}),
@@ -874,6 +894,7 @@ export function SearchableSelect({
                   aria-modal={overlayHost || modalPanel ? "false" : "true"}
                   aria-label={`Select ${label}`}
                   onClick={(event) => event.stopPropagation()}
+                  onFocus={(event) => { focusedPopupControlRef.current = event.target; }}
                   onKeyDown={handlePanelKeyDown}
                   style={
                     overlayLayout.panelMaxHeight != null

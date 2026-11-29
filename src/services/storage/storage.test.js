@@ -68,6 +68,30 @@ describe("storage runtime boundaries", () => {
     expect(invoke.mock.calls[0][1].text).toContain("recovery=quarantine-failed-defaults-used");
   });
 
+  it("distinguishes a missing desktop UI state file from unreadable or invalid state", async () => {
+    Object.defineProperty(window, "__TAURI_INTERNALS__", { value: {}, configurable: true });
+    const storage = await loadStorage();
+    appStorage.readAppStorageFile.mockResolvedValueOnce(null)
+      .mockRejectedValueOnce(new Error("File temporarily locked"))
+      .mockResolvedValueOnce("")
+      .mockResolvedValueOnce("null")
+      .mockResolvedValueOnce('{"flightBoards":[]}');
+
+    await expect(storage.readSavedUiState()).resolves.toBeNull();
+    await expect(storage.readSavedUiState()).rejects.toThrow("File temporarily locked");
+    await expect(storage.readSavedUiState()).rejects.toThrow(SyntaxError);
+    await expect(storage.readSavedUiState()).rejects.toThrow("not a JSON object");
+    await expect(storage.readSavedUiState()).resolves.toEqual({ flightBoards: [] });
+    expect(appStorage.quarantineAppStorageFile).not.toHaveBeenCalled();
+  });
+
+  it("preserves unusable browser UI state for recovery", async () => {
+    const storage = await loadStorage();
+    window.localStorage.setItem("flight-planner.ui-state", "not-json");
+    await expect(storage.readSavedUiState()).rejects.toThrow(SyntaxError);
+    expect(window.localStorage.getItem("flight-planner.ui-state")).toBe("not-json");
+  });
+
   it("writes fixed desktop settings without frontend filesystem access", async () => {
     Object.defineProperty(window, "__TAURI_INTERNALS__", { value: {}, configurable: true });
     const storage = await loadStorage();

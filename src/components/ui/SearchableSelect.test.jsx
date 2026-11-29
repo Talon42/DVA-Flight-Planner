@@ -63,6 +63,28 @@ describe("SearchableMultiSelect interactions", () => {
 describe("SearchableMultiSelect accessibility", () => {
   afterEach(cleanup);
 
+  it.each([true, false])("keeps focus in the picker after pinning a focused option (searchable=%s)", (searchable) => {
+    function PinnedSelect() {
+      const [selectedValues, setSelectedValues] = useState([]);
+      return <SearchableMultiSelect label="Aircraft" options={OPTIONS} selectedValues={selectedValues}
+        onChange={setSelectedValues} showPinnedSelectedBlockForMultiple hideChips searchable={searchable} />;
+    }
+    render(<PinnedSelect />);
+    const trigger = screen.getByRole("button", { name: "Aircraft All" });
+    fireEvent.click(trigger);
+    const option = screen.getByRole("button", { name: "Alpha" });
+    option.focus();
+    fireEvent.click(option);
+    expect(option.isConnected).toBe(false);
+    expect(document.activeElement).toBe(searchable
+      ? screen.getByRole("searchbox")
+      : screen.getByRole("button", { name: "Bravo" }));
+
+    fireEvent.keyDown(document.activeElement, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "Select Aircraft" })).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+
   it.each(["anchored", "popover"])("keeps the %s portal interactive inside a modal", (presentation) => {
     const closeModal = vi.fn();
     const change = vi.fn();
