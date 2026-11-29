@@ -127,9 +127,7 @@ export default function TableHeader({
             key={column.key}
             className="min-w-0"
             role="columnheader"
-            aria-sort={
-              isSortable ? (isSorted ? (sort?.direction === "asc" ? "ascending" : "descending") : "none") : undefined
-            }
+            aria-sort={isSorted ? (sort.direction === "asc" ? "ascending" : "descending") : undefined}
           >
             <HeaderButton column={column} sort={sort} onSort={onSort} activeSortClassName={activeSortClassName} />
           </div>

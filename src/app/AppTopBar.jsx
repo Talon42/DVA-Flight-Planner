@@ -94,7 +94,7 @@ export default function AppTopBar({
             alt="DVA Widget logo"
             className="h-14 w-14 shrink-0 object-contain bp-1024:h-11 bp-1024:w-11"
           />
-          <h1 className={cn("m-0 whitespace-nowrap text-[var(--text-heading)]", heroTitleTextClassName)}>
+          <h1 className={cn("m-0 text-[var(--text-heading)] bp-1024:whitespace-nowrap", heroTitleTextClassName)}>
             {topbarTitle}
           </h1>
         </div>

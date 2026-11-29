@@ -15,7 +15,7 @@ function getLogbookRowId(row) {
 }
 
 // Uses the wider preset to show a fuller flight label while preserving the compact label in tight layouts.
-export function LogbookFlightCell({ row, column }) {
+export function LogbookFlightCell({ row, column, tabIndex }) {
   const flightLabel = column?.presetKey === "compact" ? row.compactFlightLabel : row.flightLabel || row.compactFlightLabel;
 
   async function handleOpenPirep(event) {
@@ -35,6 +35,7 @@ export function LogbookFlightCell({ row, column }) {
   const flightLabelContent = row.dvaPirepUrl ? (
     <button
       type="button"
+      tabIndex={tabIndex}
       aria-label={`${flightLabel}, open DVA PIREP ${row.dvaPirepId}`}
       title={`Open DVA PIREP ${row.dvaPirepId}`}
       className={cn(
@@ -126,7 +127,7 @@ function getLogbookColumns() {
       minWidth: 136,
       fr: 1.1,
       truncate: true,
-      renderCell: (row, column) => <LogbookFlightCell row={row} column={column} />
+      renderCell: (row, column, tabIndex) => <LogbookFlightCell row={row} column={column} tabIndex={tabIndex} />
     },
     {
       key: "departure",

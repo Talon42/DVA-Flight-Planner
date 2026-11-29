@@ -1,6 +1,6 @@
 import { logRepeatedFailure } from "../../services/logging/repeatedLog.client.js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Map, { Layer, NavigationControl, Source } from "react-map-gl/maplibre";
+import MapLibreMap, { Layer, NavigationControl, Source } from "react-map-gl/maplibre";
 import Button from "../ui/Button";
 import { cn } from "../ui/cn";
 import {
@@ -899,19 +899,20 @@ export default function FlightMapView({
   const hasVatsimRegionalOutlineFeatures = Boolean(vatsimRegionalOutlineGeoJson?.features?.length);
   const routeBounds = useMemo(() => getFeatureCollectionBounds(flightPathGeoJson), [flightPathGeoJson]);
   const isPersistentEndpointPopupMode = endpointPopupMode === "persistent";
-  const selectedVatsimAirportFeature = useMemo(() => {
-    if (!selectedVatsimAirportIcao) {
-      return null;
+  const activeVatsimAirports = useMemo(() => {
+    const airports = new Map();
+    if (liveAtcEnabled) {
+      for (const feature of vatsimAirportGeoJson?.features || []) {
+        const { role, airportIcao } = feature.properties || {};
+        if (role === "active-airport" && airportIcao && !airports.has(airportIcao)) {
+          airports.set(airportIcao, feature);
+        }
+      }
     }
-
-    return (
-      vatsimAirportGeoJson?.features?.find(
-        (feature) =>
-          feature?.properties?.airportIcao === selectedVatsimAirportIcao &&
-          feature?.properties?.role === "active-airport"
-      ) || null
-    );
-  }, [selectedVatsimAirportIcao, vatsimAirportGeoJson]);
+    return airports;
+  }, [liveAtcEnabled, vatsimAirportGeoJson]);
+  const liveAtcAirportOptions = useMemo(() => [...activeVatsimAirports.keys()].sort(), [activeVatsimAirports]);
+  const selectedVatsimAirportFeature = activeVatsimAirports.get(selectedVatsimAirportIcao);
 
   // Clears selected airport popup state without forcing redundant rerenders.
   const clearSelectedVatsimAirport = useCallback(() => {
@@ -925,6 +926,16 @@ export default function FlightMapView({
     setSelectedVatsimRegionClickCoordinate((current) => (current ? null : current));
     setSelectedVatsimRegionCallout((current) => (current ? null : current));
   }, []);
+
+  // Both marker clicks and the keyboard picker open the same airport callout.
+  function selectVatsimAirport(icao) {
+    if (icao) {
+      clearSelectedVatsimRegions();
+      setSelectedVatsimAirportIcao(icao);
+    } else {
+      clearSelectedVatsimAirport();
+    }
+  }
 
   const selectedVatsimRegionFeatures = useMemo(() => {
     if (!selectedVatsimRegionKeys.length) {
@@ -1629,15 +1640,6 @@ export default function FlightMapView({
     };
   }, [resizeMap]);
 
-  // Live ATC airports also listed in a native select, so their details open without a mouse (WCAG 2.1.1).
-  const liveAtcAirportOptions = liveAtcEnabled
-    ? [...new Set(
-        (vatsimAirportGeoJson?.features || [])
-          .filter((feature) => feature?.properties?.role === "active-airport" && feature?.properties?.airportIcao)
-          .map((feature) => String(feature.properties.airportIcao))
-      )].sort()
-    : [];
-
   return (
     <div
       ref={containerRef}
@@ -1645,7 +1647,7 @@ export default function FlightMapView({
       aria-label="Flight route map"
       className="relative min-h-[24rem] flex-1 overflow-hidden rounded-none border border-[color:var(--line)] bg-[var(--surface)]"
     >
-      <Map
+      <MapLibreMap
         onError={(event) => logRepeatedFailure("WARN", "Map", "resource-failed", event?.error || "Unknown map error", { sourceId: event?.sourceId || null }, "map-resources")}
         ref={mapRef}
         initialViewState={INITIAL_VIEW_STATE}
@@ -1736,8 +1738,7 @@ export default function FlightMapView({
           );
 
           if (clickedLiveAtcFeature) {
-            setSelectedVatsimAirportIcao(clickedLiveAtcFeature.properties.airportIcao);
-            clearSelectedVatsimRegions();
+            selectVatsimAirport(clickedLiveAtcFeature.properties.airportIcao);
             return;
           }
           const clickedVatsimRegionFeatures = getUniqueVatsimRegionFeatures(event?.features);
@@ -1816,7 +1817,25 @@ export default function FlightMapView({
             />
           </Source>
         ) : null}
-      </Map>
+      </MapLibreMap>
+
+      {liveAtcAirportOptions.length ? (
+        <label className="pointer-events-auto absolute left-[10px] top-[10px] z-[2] flex max-w-[calc(100%-64px)] flex-wrap items-center gap-2 border border-[color:var(--line)] bg-[var(--surface)] px-2 py-1 text-[0.75rem] text-[var(--text-primary)]">
+          <span>Live ATC airport</span>
+          <select
+            className="min-h-6 border border-[color:var(--line)] bg-[var(--input-bg)] px-1 text-[0.75rem] text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]"
+            value={selectedVatsimAirportFeature?.properties.airportIcao || ""}
+            onChange={(event) => selectVatsimAirport(event.target.value)}
+          >
+            <option value="">Choose an airport</option>
+            {liveAtcAirportOptions.map((icao) => (
+              <option key={icao} value={icao}>
+                {icao}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
 
       {liveAtcEnabled && selectedVatsimAirportCallout ? (
         <div className="pointer-events-none absolute inset-0 z-[1]">
@@ -1922,32 +1941,6 @@ export default function FlightMapView({
             </div>
           </div>
         </div>
-      ) : null}
-
-      {liveAtcAirportOptions.length ? (
-        <label className="pointer-events-auto absolute left-[10px] top-[10px] z-[2] flex items-center gap-2 border border-[color:var(--line)] bg-[var(--surface)] px-2 py-1 text-[0.75rem] text-[var(--text-primary)]">
-          <span>Live ATC airport</span>
-          <select
-            className="min-h-6 border border-[color:var(--line)] bg-[var(--input-bg)] px-1 text-[0.75rem] text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]"
-            value={selectedVatsimAirportIcao || ""}
-            onChange={(event) => {
-              const icao = event.target.value;
-              if (icao) {
-                setSelectedVatsimAirportIcao(icao);
-                clearSelectedVatsimRegions();
-              } else {
-                clearSelectedVatsimAirport();
-              }
-            }}
-          >
-            <option value="">Choose an airport</option>
-            {liveAtcAirportOptions.map((icao) => (
-              <option key={icao} value={icao}>
-                {icao}
-              </option>
-            ))}
-          </select>
-        </label>
       ) : null}
 
       <div className="pointer-events-none absolute right-[10px] top-[78px] z-[2] flex flex-col items-end gap-2">

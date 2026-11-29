@@ -8,24 +8,29 @@ export default function LiveAnnouncer() {
   const [assertive, setAssertive] = useState("");
 
   useEffect(() => {
-    let clearTimer = 0;
+    const regions = [
+      { setText: setPolite, publishTimer: 0, clearTimer: 0 },
+      { setText: setAssertive, publishTimer: 0, clearTimer: 0 }
+    ];
 
     function handle({ text, assertive: isAssertive }) {
-      const setRegion = isAssertive ? setAssertive : setPolite;
-      // Clear first so the same text announced again later is still read.
-      setRegion("");
-      window.setTimeout(() => setRegion(text), 50);
-      window.clearTimeout(clearTimer);
-      clearTimer = window.setTimeout(() => {
-        setPolite("");
-        setAssertive("");
-      }, 10000);
+      const region = regions[Number(isAssertive)];
+      // Coalesce rapid updates and let an urgent message supersede pending polite status.
+      if (isAssertive) window.clearTimeout(regions[0].publishTimer);
+      window.clearTimeout(region.publishTimer);
+      window.clearTimeout(region.clearTimer);
+      region.setText("");
+      region.publishTimer = window.setTimeout(() => region.setText(text), 50);
+      region.clearTimer = window.setTimeout(() => region.setText(""), 10000);
     }
 
     announcerListeners.add(handle);
     return () => {
       announcerListeners.delete(handle);
-      window.clearTimeout(clearTimer);
+      for (const region of regions) {
+        window.clearTimeout(region.publishTimer);
+        window.clearTimeout(region.clearTimer);
+      }
     };
   }, []);
 

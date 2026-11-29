@@ -22,7 +22,6 @@
     "test": "vitest",
     "test:run": "vitest run",
     "test:coverage": "vitest run --coverage",
-    "test:a11y": "vitest run src/accessibility.a11y.test.jsx src/components/data-table src/components/ui src/components/layout src/app/AppOverlayHost.test.jsx",
     "format:rust": "cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check",
     "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml --locked",
     "check:rust": "cargo check --manifest-path src-tauri/Cargo.toml --locked",

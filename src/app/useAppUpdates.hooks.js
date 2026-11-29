@@ -133,23 +133,6 @@ export function useAppUpdates({
   }, [availableUpdate, isDesktopAddonScanAvailable]);
 
   useEffect(() => {
-    if (!isUpdatePromptOpen && !isNoUpdatePromptOpen) {
-      return undefined;
-    }
-
-    function handleKeyDown(event) {
-      if (event.key === "Escape") {
-        handleCloseUpdatePrompt();
-      }
-    }
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [handleCloseUpdatePrompt, isNoUpdatePromptOpen, isUpdatePromptOpen]);
-
-  useEffect(() => {
     if (
       !isDesktopAddonScanAvailable ||
       hasPerformedStartupUpdateCheckRef.current ||

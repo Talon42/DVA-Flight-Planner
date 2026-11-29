@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import AppOverlayHost from "./AppOverlayHost.jsx";
+import ModalBackdrop from "../components/layout/ModalBackdrop.jsx";
 
 afterEach(cleanup);
 
@@ -94,5 +95,86 @@ describe("modal dialog focus handling", () => {
     expect(opener.closest("[inert]")).toBeNull();
     expect(document.activeElement).toBe(opener);
     opener.remove();
+  });
+
+  it("keeps only the top sibling interactive and preserves independently inert elements", () => {
+    const closeSettings = vi.fn();
+    const resolveDelete = vi.fn();
+    function Overlays({ settings, confirmation, sync }) {
+      return (
+        <>
+          <div inert="keep"><button>Unavailable workspace</button></div>
+          <button>Open workspace settings</button>
+          <AppOverlayHost
+            isSettingsOpen={settings}
+            settingsTab="general"
+            onCloseSettings={closeSettings}
+            isDeleteUserDataConfirmOpen={confirmation}
+            onResolveDeleteUserDataConfirmation={resolveDelete}
+            isSyncing={sync}
+          />
+        </>
+      );
+    }
+    const { rerender } = render(<Overlays />);
+    const background = screen.getByRole("button", { name: "Open workspace settings" });
+    background.focus();
+    rerender(<Overlays settings confirmation />);
+    const settings = screen.getByRole("dialog", { name: "Settings" });
+    const confirmation = screen.getByRole("alertdialog");
+    expect(settings.closest("[inert]")).toBeTruthy();
+    expect(confirmation.closest("[inert]")).toBeNull();
+    expect(confirmation.contains(document.activeElement)).toBe(true);
+
+    rerender(<Overlays settings confirmation sync />);
+    expect(confirmation.closest("[inert]")).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole("dialog", { name: "Delta Virtual sync in progress" }));
+    fireEvent.keyDown(document.activeElement, { key: "Escape" });
+    expect(resolveDelete).not.toHaveBeenCalled();
+    expect(closeSettings).not.toHaveBeenCalled();
+
+    rerender(<Overlays settings confirmation />);
+    fireEvent.keyDown(document.activeElement, { key: "Escape" });
+    expect(resolveDelete).toHaveBeenCalledExactlyOnceWith(false);
+    expect(closeSettings).not.toHaveBeenCalled();
+    rerender(<Overlays settings />);
+    expect(settings.closest("[inert]")).toBeNull();
+    expect(settings.contains(document.activeElement)).toBe(true);
+    fireEvent.keyDown(document.activeElement, { key: "Escape" });
+    expect(closeSettings).toHaveBeenCalledOnce();
+    rerender(<Overlays />);
+    expect(document.activeElement).toBe(background);
+    expect(background.closest("[inert]")).toBeNull();
+    expect(screen.getByText("Unavailable workspace").closest("[inert]")?.getAttribute("inert")).toBe("keep");
+  });
+
+  it("keeps a nested dialog active and restores its opener in the parent", () => {
+    const closeParent = vi.fn();
+    const closeChild = vi.fn();
+    function Dialogs({ nested }) {
+      return (
+        <ModalBackdrop onEscape={closeParent}>
+          <section role="dialog" aria-label="Parent">
+            <button>Open child</button>
+            {nested ? (
+              <ModalBackdrop variant="embedded" onEscape={closeChild}>
+                <section role="alertdialog" aria-label="Child"><button>Close child</button></section>
+              </ModalBackdrop>
+            ) : null}
+          </section>
+        </ModalBackdrop>
+      );
+    }
+    const { rerender } = render(<Dialogs />);
+    const opener = screen.getByRole("button", { name: "Open child" });
+    expect(document.activeElement).toBe(opener);
+    rerender(<Dialogs nested />);
+    expect(opener.closest("[inert]")).toBeTruthy();
+    fireEvent.keyDown(document.activeElement, { key: "Escape" });
+    expect(closeChild).toHaveBeenCalledOnce();
+    expect(closeParent).not.toHaveBeenCalled();
+    rerender(<Dialogs />);
+    expect(document.activeElement).toBe(opener);
+    expect(opener.closest("[inert]")).toBeNull();
   });
 });

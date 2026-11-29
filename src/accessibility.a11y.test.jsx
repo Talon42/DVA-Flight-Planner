@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // Code-level accessibility checks: axe-core (WCAG 2.2 A/AA) over the shared components that
-// every view is built from. Run alone with `npm run test:a11y`; also part of `npm run test:run`.
+// every view is built from. Included in the regular Vitest and validation runs.
 import { useState } from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,9 +12,72 @@ import AppOverlayHost from "./app/AppOverlayHost.jsx";
 import ScheduleWorkspaceHeader from "./components/ScheduleWorkspaceHeader.jsx";
 import TourSelectorPanel from "./features/tours/TourSelectorPanel.jsx";
 import LiveAnnouncer from "./components/layout/LiveAnnouncer.jsx";
+import BasicScheduleFilters from "./features/schedule/filters/BasicScheduleFilters.jsx";
+import { DEFAULT_FILTERS } from "./features/schedule/schedule.constants.js";
 
 beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1024);
+});
+
+describe("Basic schedule airport fields", () => {
+  const airports = [
+    { icao: "KATL", iata: "ATL", name: "Atlanta", usedAsOrigin: true, usedAsDestination: true },
+    { icao: "KLAX", iata: "LAX", name: "Los Angeles", usedAsOrigin: true, usedAsDestination: true }
+  ];
+
+  it.each([
+    ["Departure", "origin"],
+    ["Arrival", "destination"],
+    ["Departure or Arrival", "originOrDestination"]
+  ])("synchronizes the %s code, validation, dropdown, and reset", (label, filterKey) => {
+    const onApply = vi.fn();
+    function Filters({ initialIcao }) {
+      const [filters, setFilters] = useState({ ...DEFAULT_FILTERS, [filterKey]: initialIcao ? [initialIcao] : [] });
+      return <BasicScheduleFilters filters={filters} airlines={[]} airportOptions={airports}
+        regionOptions={[]} countryOptions={[]} equipmentOptions={[]}
+        filterBounds={{ maxBlockMinutes: 600, maxDistanceNm: 4000 }}
+        onFilterChange={(key, value) => {
+          onApply(key, value);
+          setFilters((current) => ({ ...current, [key]: value }));
+        }} />;
+    }
+    const { rerender } = render(<Filters initialIcao="KATL" />);
+    const getInput = () => screen.getByRole("textbox", { name: `${label} ICAO/IATA` });
+    const input = getInput();
+    function typeCode(value) {
+      input.focus();
+      fireEvent.change(input, { target: { value } });
+    }
+
+    typeCode("zzzz");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onApply).toHaveBeenCalledExactlyOnceWith(filterKey, []);
+    expect(input.value).toBe("ZZZZ");
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(input.getAttribute("aria-describedby")).textContent).toContain("ZZZZ");
+    typeCode("lax");
+    expect(input.hasAttribute("aria-invalid")).toBe(false);
+    fireEvent.blur(input);
+    expect(onApply).toHaveBeenLastCalledWith(filterKey, ["KLAX"]);
+    expect(input.value).toBe("KLAX");
+
+    typeCode("zzzz");
+    fireEvent.blur(input);
+    fireEvent.click(screen.getByRole("button", { name: `${label} All` }));
+    fireEvent.click(screen.getByRole("button", { name: "Atlanta" }));
+    expect(input.value).toBe("KATL");
+    expect(input.hasAttribute("aria-invalid")).toBe(false);
+
+    typeCode("");
+    fireEvent.blur(input);
+    expect(onApply).toHaveBeenLastCalledWith(filterKey, []);
+    expect(input.value).toBe("");
+    typeCode("zzzz");
+    fireEvent.blur(input);
+    rerender(<Filters key="reset" />);
+    expect(getInput().value).toBe("");
+    expect(getInput().hasAttribute("aria-invalid")).toBe(false);
+  });
 });
 
 afterEach(() => {

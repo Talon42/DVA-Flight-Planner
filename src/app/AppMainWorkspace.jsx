@@ -72,14 +72,16 @@ export default function AppMainWorkspace({
   const isPilotStatsWorkspace = scheduleView === "logbook" && logbookProps?.selectedTab === "pilot-stats";
 
   return (
-    <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
+    <main className="flex min-h-0 flex-1 flex-col overflow-hidden max-[767px]:flex-none max-[767px]:overflow-visible">
       {/* Uses a single column for Logbook Pilot Stats; all other views keep the standard two-column split. */}
       <div
         className={cn(
           "grid min-h-0 flex-1 gap-4 bp-1024:gap-3",
+          // At high zoom, stack the panes while keeping their scrollable bodies tall enough to use.
           isPilotStatsWorkspace
             ? "[grid-template-columns:minmax(0,1fr)]"
-            : "[grid-template-columns:minmax(0,3fr)_minmax(260px,2fr)] min-[1920px]:[grid-template-columns:minmax(0,1fr)_768px]"
+            : "[grid-template-columns:minmax(0,3fr)_minmax(260px,2fr)] min-[1920px]:[grid-template-columns:minmax(0,1fr)_768px] max-[767px]:grid-cols-1 max-[767px]:grid-rows-[minmax(30rem,auto)_minmax(32rem,auto)]",
+          isPilotStatsWorkspace && "max-[767px]:auto-rows-[minmax(34rem,auto)]"
         )}
       >
         <ScheduleWorkspacePanel

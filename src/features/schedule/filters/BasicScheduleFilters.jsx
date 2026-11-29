@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { formatDistanceNm } from "../../../domain/formatting/formatters.js";
 import {
   buildAircraftProfileSelectOptions
@@ -65,6 +65,83 @@ function TimeWindowFilter({ label, filterKey, filters, onFilterChange }) {
       selectedValues={filters[filterKey] || []}
       onChange={(value) => onFilterChange(filterKey, value)}
     />
+  );
+}
+
+// Commits typed codes and dropdown choices through the same applied filter.
+function AirportFilter({ label, placeholder, inputPlaceholder, options, selectedValues, onChange }) {
+  const errorId = useId();
+  const applied = selectedValues.join(",");
+  const [draft, setDraft] = useState(null);
+  const value = draft?.value ?? (selectedValues.length === 1 ? selectedValues[0] : "");
+  const error = draft?.invalid
+    ? `"${value}" is not a known airport code in this schedule. Enter an ICAO or IATA code, or choose an airport from the list.`
+    : "";
+
+  useEffect(() => {
+    // Clearing a previous selection for an invalid code must preserve the text and its error.
+    // The existing filter reset remounts this component, including when no filter was applied.
+    setDraft((current) => (current?.invalid && !applied ? current : null));
+  }, [applied]);
+
+  function commit() {
+    if (!draft?.dirty) return;
+    const resolved = resolveAirportCodeToIcao(draft.value);
+    const match = resolved && options.some((option) => option.value === resolved) ? resolved : "";
+    const invalid = Boolean(draft.value && !match);
+    setDraft({ value: invalid ? draft.value : match, invalid });
+    if (match !== applied) onChange(match ? [match] : []);
+    if (invalid) {
+      announce(`"${draft.value}" is not a known airport code in this schedule.`, { assertive: true });
+    }
+  }
+
+  return (
+    <>
+      <SearchableMultiSelect
+        label={label}
+        placeholder={placeholder}
+        emptyLabel="No matching airports"
+        allLabel="All"
+        allowMultiple={false}
+        hideChips
+        showClearAction={false}
+        showSingleSelectedLabel
+        options={options}
+        selectedValues={selectedValues}
+        onChange={(next) => {
+          setDraft({ value: next[0] || "" });
+          onChange(next);
+        }}
+      />
+      <Field label="ICAO/IATA" className="filter-block filter-block--icao min-w-0">
+        <input
+          aria-label={`${label} ICAO/IATA`}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? errorId : undefined}
+          className={fieldInputClassName}
+          type="text"
+          value={value}
+          onChange={(event) => {
+            const code = event.target.value.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 4);
+            setDraft({ value: code, dirty: true });
+          }}
+          onBlur={commit}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            event.currentTarget.blur();
+          }}
+          placeholder={inputPlaceholder}
+          maxLength={4}
+        />
+      </Field>
+      {error ? (
+        <p id={errorId} className={cn("col-span-full m-0 text-[var(--delta-red-text)]", bodySmTextClassName)}>
+          {error}
+        </p>
+      ) : null}
+    </>
   );
 }
 
@@ -169,13 +246,6 @@ export default function BasicScheduleFilters({
     ],
     []
   );
-  const [originIcaoInput, setOriginIcaoInput] = useState(filters.origin[0] || "");
-  // Unknown codes used to be erased silently; now the text stays and an error explains why (WCAG 3.3.1, 3.3.3).
-  const [icaoErrors, setIcaoErrors] = useState({});
-  const [destinationIcaoInput, setDestinationIcaoInput] = useState(filters.destination[0] || "");
-  const [originOrDestinationIcaoInput, setOriginOrDestinationIcaoInput] = useState(
-    filters.originOrDestination[0] || ""
-  );
   const vatsimEnabled = filters.vatsimFilterEnabled;
   const addonEnabled = filters.addonFilterEnabled;
   const flightLengthSlider = useTransientRangeSlider(
@@ -194,63 +264,6 @@ export default function BasicScheduleFilters({
       onFilterChange("distanceMax", maxValue);
     }
   );
-
-  useEffect(() => {
-    setOriginIcaoInput(filters.origin.length === 1 ? filters.origin[0] : "");
-  }, [filters.origin]);
-
-  useEffect(() => {
-    setDestinationIcaoInput(filters.destination.length === 1 ? filters.destination[0] : "");
-  }, [filters.destination]);
-
-  useEffect(() => {
-    setOriginOrDestinationIcaoInput(
-      filters.originOrDestination.length === 1 ? filters.originOrDestination[0] : ""
-    );
-  }, [filters.originOrDestination]);
-
-  function handleIcaoFieldChange(value, setInputValue) {
-    const icao = String(value || "")
-      .toUpperCase()
-      .replace(/[^A-Z]/g, "")
-      .slice(0, 4);
-
-    setInputValue(icao);
-  }
-
-  function commitIcaoFieldValue(key, value, options, setInputValue) {
-    const resolvedIcao = resolveAirportCodeToIcao(value);
-    const exactMatch = options.find((option) => option.value === resolvedIcao);
-
-    if (exactMatch) {
-      setInputValue(exactMatch.value);
-      onFilterChange(key, [exactMatch.value]);
-      setIcaoErrors((current) => ({ ...current, [key]: "" }));
-      return;
-    }
-
-    const typed = String(value || "").trim().toUpperCase();
-    onFilterChange(key, []);
-    if (!typed) {
-      setInputValue("");
-      setIcaoErrors((current) => ({ ...current, [key]: "" }));
-      return;
-    }
-
-    const message = `"${typed}" is not a known airport code in this schedule, so this filter is not applied.`;
-    setIcaoErrors((current) => ({ ...current, [key]: message }));
-    announce(message, { assertive: true });
-  }
-
-  function handleIcaoFieldKeyDown(event, key, value, options, setInputValue) {
-    if (event.key !== "Enter") {
-      return;
-    }
-
-    event.preventDefault();
-    commitIcaoFieldValue(key, value, options, setInputValue);
-    event.currentTarget.blur();
-  }
 
   const moreFiltersToggle = isShortViewport ? (
     <button
@@ -403,160 +416,30 @@ export default function BasicScheduleFilters({
       </div>
 
       <div className={gridClassNames.routeFields}>
-        <SearchableMultiSelect
+        <AirportFilter
           label="Departure"
           placeholder="Search departure airports"
-          emptyLabel="No matching departure airports"
-          allLabel="All"
-          allowMultiple={false}
-          hideChips
-          showClearAction={false}
-          showSingleSelectedLabel
-          filterQuery={originIcaoInput}
+          inputPlaceholder="KATL"
           options={originAirportOptions}
           selectedValues={filters.origin}
-          onChange={(value) => {
-            setOriginIcaoInput(value.length === 1 ? value[0] : "");
-            onFilterChange("origin", value);
-          }}
+          onChange={(value) => onFilterChange("origin", value)}
         />
-        <Field label="ICAO/IATA" className="filter-block filter-block--icao min-w-0">
-          <input
-            aria-invalid={icaoErrors.origin ? true : undefined}
-            aria-describedby={icaoErrors.origin ? "icao-error-origin" : undefined}
-            className={fieldInputClassName}
-            type="text"
-            value={originIcaoInput}
-            onChange={(event) => handleIcaoFieldChange(event.target.value, setOriginIcaoInput)}
-            onBlur={() =>
-              commitIcaoFieldValue("origin", originIcaoInput, originAirportOptions, setOriginIcaoInput)
-            }
-            onKeyDown={(event) =>
-              handleIcaoFieldKeyDown(
-                event,
-                "origin",
-                originIcaoInput,
-                originAirportOptions,
-                setOriginIcaoInput
-              )
-            }
-            placeholder="KATL"
-            maxLength={4}
-          />
-        </Field>
-        {icaoErrors.origin ? (
-          <p id="icao-error-origin" className={cn("col-span-full m-0 text-[var(--delta-red-text)]", bodySmTextClassName)}>
-            {icaoErrors.origin}
-          </p>
-        ) : null}
-
-        <SearchableMultiSelect
+        <AirportFilter
           label="Arrival"
           placeholder="Search arrival airports"
-          emptyLabel="No matching arrival airports"
-          allLabel="All"
-          allowMultiple={false}
-          hideChips
-          showClearAction={false}
-          showSingleSelectedLabel
-          filterQuery={destinationIcaoInput}
+          inputPlaceholder="KLAX"
           options={destinationAirportOptions}
           selectedValues={filters.destination}
-          onChange={(value) => {
-            setDestinationIcaoInput(value.length === 1 ? value[0] : "");
-            onFilterChange("destination", value);
-          }}
+          onChange={(value) => onFilterChange("destination", value)}
         />
-        <Field label="ICAO/IATA" className="filter-block filter-block--icao min-w-0">
-          <input
-            aria-invalid={icaoErrors.destination ? true : undefined}
-            aria-describedby={icaoErrors.destination ? "icao-error-destination" : undefined}
-            className={fieldInputClassName}
-            type="text"
-            value={destinationIcaoInput}
-            onChange={(event) =>
-              handleIcaoFieldChange(event.target.value, setDestinationIcaoInput)
-            }
-            onBlur={() =>
-              commitIcaoFieldValue(
-                "destination",
-                destinationIcaoInput,
-                destinationAirportOptions,
-                setDestinationIcaoInput
-              )
-            }
-            onKeyDown={(event) =>
-              handleIcaoFieldKeyDown(
-                event,
-                "destination",
-                destinationIcaoInput,
-                destinationAirportOptions,
-                setDestinationIcaoInput
-              )
-            }
-            placeholder="KLAX"
-            maxLength={4}
-          />
-        </Field>
-        {icaoErrors.destination ? (
-          <p id="icao-error-destination" className={cn("col-span-full m-0 text-[var(--delta-red-text)]", bodySmTextClassName)}>
-            {icaoErrors.destination}
-          </p>
-        ) : null}
-
-        <SearchableMultiSelect
+        <AirportFilter
           label="Departure or Arrival"
           placeholder="Search airports"
-          emptyLabel="No matching airports"
-          allLabel="All"
-          allowMultiple={false}
-          hideChips
-          showClearAction={false}
-          showSingleSelectedLabel
-          filterQuery={originOrDestinationIcaoInput}
+          inputPlaceholder="KATL"
           options={originOrDestinationAirportOptions}
           selectedValues={filters.originOrDestination}
-          onChange={(value) => {
-            setOriginOrDestinationIcaoInput(value.length === 1 ? value[0] : "");
-            onFilterChange("originOrDestination", value);
-          }}
+          onChange={(value) => onFilterChange("originOrDestination", value)}
         />
-        <Field label="ICAO/IATA" className="filter-block filter-block--icao min-w-0">
-          <input
-            aria-invalid={icaoErrors.originOrDestination ? true : undefined}
-            aria-describedby={icaoErrors.originOrDestination ? "icao-error-originOrDestination" : undefined}
-            className={fieldInputClassName}
-            type="text"
-            value={originOrDestinationIcaoInput}
-            onChange={(event) =>
-              handleIcaoFieldChange(event.target.value, setOriginOrDestinationIcaoInput)
-            }
-            onBlur={() =>
-              commitIcaoFieldValue(
-                "originOrDestination",
-                originOrDestinationIcaoInput,
-                originOrDestinationAirportOptions,
-                setOriginOrDestinationIcaoInput
-              )
-            }
-            onKeyDown={(event) =>
-              handleIcaoFieldKeyDown(
-                event,
-                "originOrDestination",
-                originOrDestinationIcaoInput,
-                originOrDestinationAirportOptions,
-                setOriginOrDestinationIcaoInput
-              )
-            }
-            placeholder="KATL"
-            maxLength={4}
-          />
-        </Field>
-        {icaoErrors.originOrDestination ? (
-          <p id="icao-error-originOrDestination" className={cn("col-span-full m-0 text-[var(--delta-red-text)]", bodySmTextClassName)}>
-            {icaoErrors.originOrDestination}
-          </p>
-        ) : null}
       </div>
 
       <div className="grid gap-3 bp-1024:grid-cols-2 bp-1400:grid-cols-1">

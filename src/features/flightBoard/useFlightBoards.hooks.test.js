@@ -4,7 +4,7 @@ import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import staleRepairFixture from "../../../test-fixtures/flight-board/stale-repair-cases.json";
 import { buildTourFlightLookupKey } from "../tours/tourIds.model.js";
-import { useFlightBoards } from "./useFlightBoards.hooks.js";
+import { useFlightBoards, useFlightBoardsState } from "./useFlightBoards.hooks.js";
 
 vi.mock("../../services/logging/appLog.client.js", () => ({
   logAppEvent: vi.fn(() => Promise.resolve())
@@ -29,7 +29,7 @@ function useFlightBoardHarness(options = {}) {
   const initialBoards = options.flightBoards || [
     { id: "board-1", name: "Flight Board", entries: [createBoardEntry()] }
   ];
-  const [flightBoards, setFlightBoards] = useState(initialBoards);
+  const { flightBoards, getFlightBoards, setFlightBoards } = useFlightBoardsState(initialBoards);
   const [activeFlightBoardId, setActiveFlightBoardId] = useState(
     options.activeFlightBoardId ?? initialBoards[0]?.id ?? ""
   );
@@ -45,6 +45,7 @@ function useFlightBoardHarness(options = {}) {
     flightBoards,
     setActiveFlightBoardId,
     setExpandedBoardFlightId,
+    getFlightBoards,
     setFlightBoards,
     setTourProgress
   });

@@ -600,7 +600,7 @@ export default function SimBriefInlinePanel({
           onClick={() => setIsDeleteDraftConfirmOpen(false)}
         >
           <div
-            className="absolute inset-0 bg-[rgba(5,10,18,0.55)]"
+            className="pointer-events-none absolute inset-0 bg-[rgba(5,10,18,0.55)]"
             aria-hidden="true"
           />
           <Panel

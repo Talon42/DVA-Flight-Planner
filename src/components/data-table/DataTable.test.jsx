@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import DataTable from "./DataTable.jsx";
 
@@ -34,6 +34,68 @@ describe.each([true, false])("DataTable horizontal fallback (virtualized=%s)", (
     expect(onSort).toHaveBeenCalledWith("date");
     fireEvent.keyDown(row, { key: "Enter" });
     expect(onSelectRow).toHaveBeenCalledWith("one", expect.objectContaining({ grade: "Optimal" }));
+  });
+});
+
+describe("DataTable focus across virtual windows and result changes", () => {
+  const rows = Array.from({ length: 16000 }, (_, index) => ({ id: index, date: String(index) }));
+  const activeRow = () => screen.getAllByRole("row").slice(1).find((row) => row.tabIndex === 0);
+  const press = (key) => fireEvent.keyDown(document.activeElement, { key });
+
+  it("pages beyond the initial subset and reaches both ends without rendering the schedule", () => {
+    const onActivateRow = vi.fn();
+    render(<DataTable rows={rows} columns={columns} viewportWidth={1024} initialVisibleRows={4}
+      visibleRowPage={4} visibleRowThreshold={1} onActivateRow={onActivateRow} />);
+    act(() => activeRow().focus());
+    press("PageDown");
+    press("PageDown");
+    press("PageDown");
+    expect(Number(document.activeElement.dataset.rowIndex)).toBeGreaterThan(4);
+    press("PageUp");
+    press("End");
+    expect(document.activeElement.dataset.rowIndex).toBe("15999");
+    press("Enter");
+    expect(onActivateRow).toHaveBeenCalledExactlyOnceWith(15999, rows[15999]);
+    expect(screen.getAllByRole("row").length).toBeLessThan(40);
+    press("Home");
+    expect(document.activeElement.dataset.rowIndex).toBe("0");
+  });
+
+  it("keeps a tab stop after wheel scrolling and recovers the focused flight after sorting and filtering", () => {
+    const displayedRows = rows.slice(0, 120);
+    const table = (result) => <DataTable rows={result} columns={columns} viewportWidth={1024} />;
+    const { container, rerender } = render(table(displayedRows));
+    const scroller = container.querySelector(".flight-list");
+    Object.defineProperties(scroller, {
+      scrollHeight: { value: 4200 },
+      clientHeight: { value: 140 }
+    });
+    fireEvent.scroll(scroller, { target: { scrollTop: 900 } });
+    expect(Number(activeRow().dataset.rowIndex)).toBeGreaterThan(0);
+    act(() => activeRow().focus());
+    const focusedFlight = document.activeElement.textContent;
+    rerender(table([...displayedRows].reverse()));
+    expect(document.activeElement.textContent).toBe(focusedFlight);
+    rerender(table([rows[0], rows[1]]));
+    expect(document.activeElement).toBe(activeRow());
+    expect(document.activeElement.textContent).toBe("0");
+    rerender(table([]));
+    expect(document.activeElement).toBe(screen.getByRole("region", { name: "Table columns" }));
+  });
+
+  it("keeps cell actions available from the active row without making every airport a tab stop", () => {
+    const onAirport = vi.fn();
+    render(<DataTable rows={rows.slice(0, 3)} columns={[{ ...columns[0], onCellClick: onAirport }]}
+      viewportWidth={1024} />);
+    const airportButton = (name) => within(screen.getByRole("grid")).getByRole("button", { name });
+    expect(airportButton("0").tabIndex).toBe(0);
+    expect(airportButton("1").tabIndex).toBe(-1);
+    act(() => activeRow().focus());
+    press("ArrowDown");
+    expect(airportButton("0").tabIndex).toBe(-1);
+    expect(airportButton("1").tabIndex).toBe(0);
+    fireEvent.click(airportButton("1"));
+    expect(onAirport).toHaveBeenCalledWith(rows[1], expect.any(Object), expect.any(Object));
   });
 });
 

@@ -71,14 +71,16 @@ export default function TableRow({
   // Rows are a single roving tab stop: arrows move between rows, Enter does what double-click does
   // (add to the Flight Board, or open the row), and Space selects where selection exists.
   function handleRowKeyDown(event) {
-    if (event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey) {
+    if (event.altKey || event.ctrlKey || event.metaKey) {
       return;
     }
 
-    if (onRowNavigate?.(rowIndex, event.key)) {
+    if ((event.target === event.currentTarget || event.target.matches("button")) && onRowNavigate?.(rowIndex, event.key)) {
       event.preventDefault();
       return;
     }
+
+    if (event.target !== event.currentTarget) return;
 
     if (event.key === "Enter") {
       event.preventDefault();
@@ -121,11 +123,7 @@ export default function TableRow({
       onClick={handleRowClick}
       onDoubleClick={handleRowDoubleClick}
       onKeyDown={handleRowKeyDown}
-      onFocus={(event) => {
-        if (event.target === event.currentTarget) {
-          onRowFocus?.(rowIndex);
-        }
-      }}
+      onFocus={() => onRowFocus?.(rowIndex, rowId)}
       tabIndex={isActive ? 0 : -1}
       role="row"
       aria-rowindex={rowIndex + 2}
@@ -142,7 +140,8 @@ export default function TableRow({
           return <div key={column.key} className="min-w-0" aria-hidden="true" />;
         }
 
-        const content = column.renderCell ? column.renderCell(row, column) : row[column.key];
+        const tabIndex = isActive ? 0 : -1;
+        const content = column.renderCell ? column.renderCell(row, column, tabIndex) : row[column.key];
         const alignClassName = getCellAlignmentClass(column);
         const overflowClassName = column.allowOverflow ? "overflow-visible" : "overflow-hidden";
 
@@ -160,6 +159,7 @@ export default function TableRow({
             {column.onCellClick ? (
               <button
                 type="button"
+                tabIndex={tabIndex}
                 className={cn(
                   "inline-flex max-w-full appearance-none border-0 bg-transparent p-0 text-left text-[color:var(--table-row-text,var(--text-primary))] outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--focus-ring)] dark:text-[rgb(255,255,255)]",
                   "cursor-pointer",

@@ -268,6 +268,7 @@
   .logbook-row-status-rejected {
     background: var(--logbook-row-status-rejected-bg) !important;
     --table-row-text: var(--logbook-row-status-rejected-text);
+    --focus-ring: #fff;
   }
 
   .logbook-row-status-rejected:nth-child(even) {
@@ -294,6 +295,7 @@
   .logbook-row-selected {
     background: var(--logbook-row-selected-bg) !important;
     --table-row-text: var(--logbook-row-selected-text);
+    --focus-ring: #fff;
   }
 
   .logbook-row-selected:nth-child(even) {
@@ -458,6 +460,12 @@
 .range-input::-webkit-slider-runnable-track,
 .range-input::-moz-range-track {
   background: transparent;
+}
+
+/* Fixed dropdowns inside modal panels use viewport coordinates. */
+[aria-modal="true"]:is([role="dialog"], [role="alertdialog"]) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 body.flight-board-reordering,

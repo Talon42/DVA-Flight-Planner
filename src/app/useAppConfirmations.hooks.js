@@ -19,15 +19,6 @@ function usePromiseConfirmation() {
     });
   }, []);
 
-  useEffect(() => {
-    if (!isOpen) return undefined;
-    const handleKeyDown = (event) => {
-      if (event.key === "Escape") resolve(false);
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, resolve]);
-
   useEffect(() => () => {
     const pendingResolver = resolverRef.current;
     resolverRef.current = null;

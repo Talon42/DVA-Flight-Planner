@@ -35,7 +35,7 @@ import { useAppSettingsPersistence } from "./useAppSettingsPersistence.hooks.js"
 import { useUserDataLifecycle } from "./useUserDataLifecycle.hooks.js";
 import AppSettingsContent from "./AppSettingsContent.jsx";
 import AppRightColumn from "./AppRightColumn.jsx";
-import { useFlightBoards } from "../features/flightBoard/useFlightBoards.hooks.js";
+import { useFlightBoards, useFlightBoardsState } from "../features/flightBoard/useFlightBoards.hooks.js";
 import {
   formatAddonScanSummary
 } from "../features/addons/addonScanFormatting.js";
@@ -94,7 +94,7 @@ const DEFAULT_GETTING_STARTED_STATE = {
 
 export default function App() {
   const [schedule, setSchedule] = useState(null);
-  const [flightBoards, setFlightBoards] = useState([createFlightBoard()]);
+  const { flightBoards, getFlightBoards, setFlightBoards } = useFlightBoardsState(() => [createFlightBoard()]);
   const [activeFlightBoardId, setActiveFlightBoardId] = useState("");
   const [selectedFlightId, setSelectedFlightId] = useState(null);
   const [selectedTourRowId, setSelectedTourRowId] = useState(null);
@@ -143,15 +143,8 @@ export default function App() {
   const [gettingStartedState, setGettingStartedState] = useState(DEFAULT_GETTING_STARTED_STATE);
   const [hasLoadedGettingStartedState, setHasLoadedGettingStartedState] = useState(false);
   const [shouldRunDeferredStartupDvaSync, setShouldRunDeferredStartupDvaSync] = useState(false);
-  const [, setStatusMessageState] = useState("Ready");
-  // Status messages were stored but never shown; route them to the shared live region so
-  // sync, dispatch, board and error results reach screen reader users (WCAG 4.1.3).
-  const setStatusMessage = useCallback((value) => {
-    setStatusMessageState(value);
-    if (typeof value === "string") {
-      announceStatus(value);
-    }
-  }, []);
+  // Existing workflow status reaches the live region without scheduling an app-wide render.
+  const setStatusMessage = announceStatus;
   const [logbookAirportProgress, setLogbookAirportProgress] = useState({
     dateIso: null,
     lastSyncAt: null,
@@ -496,6 +489,7 @@ export default function App() {
     clearSimBriefDispatchStateRef,
     expandedBoardFlightId,
     flightBoards,
+    getFlightBoards,
     isDevToolsEnabled,
     isScheduleCurrent: !isScheduleOutOfDate,
     onCloseSimBriefDispatchBlocked: handleCloseSimBriefDispatchBlocked,
@@ -635,40 +629,6 @@ export default function App() {
       }
     };
   }, [isStartupReady]);
-  useEffect(() => {
-    if (!isSettingsOpen) {
-      return undefined;
-    }
-
-    function handleKeyDown(event) {
-      if (event.key === "Escape") {
-        setIsSettingsOpen(false);
-      }
-    }
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [isSettingsOpen, setIsSettingsOpen]);
-
-  useEffect(() => {
-    if (!isDvaSyncWarningOpen) {
-      return undefined;
-    }
-
-    function handleKeyDown(event) {
-      if (event.key === "Escape") {
-        setDvaSyncWarning(null);
-      }
-    }
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [isDvaSyncWarningOpen, setDvaSyncWarning]);
-
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     document.documentElement.style.colorScheme = theme;

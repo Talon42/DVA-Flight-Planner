@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   findCustomAirframeByInternalId,
   getAircraftDisplayName,
@@ -9,6 +9,17 @@ import { buildTourFlightLookupKey } from "../tours/tourIds.model.js";
 import { deriveFlightNumber } from "../../domain/flights/flightIdentity.js";
 import { logAppEvent } from "../../services/logging/appLog.client.js";
 import { announce } from "../../components/layout/announcer";
+
+import {
+  DEFAULT_FLIGHT_BOARD_NAME,
+  MAX_FLIGHT_BOARDS,
+  buildBoardEntryFromFlight,
+  buildBoardEntryFromTourFlight,
+  createFlightBoard,
+  normalizeBoardEntry,
+  normalizeDraftNetwork,
+  normalizeFlightBoardName
+} from "./flightBoard.model.js";
 
 // Speaks the result of an add so keyboard and screen reader users know whether it worked (WCAG 4.1.3).
 function announceBoardAdd(result, flightLabel, boardName) {
@@ -22,16 +33,22 @@ function announceBoardAdd(result, flightLabel, boardName) {
     announce(`${label} is already completed in your Delta Virtual logbook, so it was not added.`);
   }
 }
-import {
-  DEFAULT_FLIGHT_BOARD_NAME,
-  MAX_FLIGHT_BOARDS,
-  buildBoardEntryFromFlight,
-  buildBoardEntryFromTourFlight,
-  createFlightBoard,
-  normalizeBoardEntry,
-  normalizeDraftNetwork,
-  normalizeFlightBoardName
-} from "./flightBoard.model.js";
+function findActiveBoard(boards, activeId) {
+  return boards.find((board) => board.id === activeId) || boards[0] || null;
+}
+
+// Board commands need immediate results even when React batches the rendered state.
+export function useFlightBoardsState(initialBoards) {
+  const [flightBoards, publish] = useState(initialBoards);
+  const currentBoards = useRef(flightBoards);
+  const getFlightBoards = useCallback(() => currentBoards.current, []);
+  const setFlightBoards = useCallback((value) => {
+    const next = typeof value === "function" ? value(currentBoards.current) : value;
+    currentBoards.current = next;
+    publish(next);
+  }, []);
+  return { flightBoards, getFlightBoards, setFlightBoards };
+}
 
 function normalizeRepairMatchValue(value) {
   return String(value || "").trim().toUpperCase();
@@ -124,6 +141,7 @@ export function useFlightBoards({
   clearSimBriefDispatchStateRef = null,
   expandedBoardFlightId = null,
   flightBoards = [],
+  getFlightBoards,
   isDevToolsEnabled = false,
   isScheduleCurrent = true,
   onCloseSimBriefDispatchBlocked = null,
@@ -141,17 +159,10 @@ export function useFlightBoards({
   tourFlightsByKey = new Map()
 } = {}) {
   const [repairPrompt, setRepairPrompt] = useState(null);
-  const activeFlightBoard = useMemo(() => {
-    if (!flightBoards.length) {
-      return null;
-    }
-
-    return (
-      flightBoards.find((board) => board.id === activeFlightBoardId) ||
-      flightBoards[0] ||
-      null
-    );
-  }, [activeFlightBoardId, flightBoards]);
+  const activeFlightBoard = useMemo(
+    () => findActiveBoard(flightBoards, activeFlightBoardId),
+    [activeFlightBoardId, flightBoards]
+  );
   const flightBoard = useMemo(() => activeFlightBoard?.entries || [], [activeFlightBoard]);
 
   const shortlist = useMemo(
@@ -211,37 +222,24 @@ export function useFlightBoards({
     clearSimBriefDispatchStateRef?.current?.();
   }
 
+  function replaceBoard(boards, nextBoard) {
+    setFlightBoards(boards.map((board) => (board.id === nextBoard.id ? nextBoard : board)));
+  }
+
   function updateActiveFlightBoardEntries(nextEntriesOrUpdater) {
-    let resolvedEntries = null;
-    setFlightBoards((current) => {
-      const activeId =
-        activeFlightBoardId && current.some((board) => board.id === activeFlightBoardId)
-          ? activeFlightBoardId
-          : current[0]?.id;
+    const boards = getFlightBoards();
+    const board = findActiveBoard(boards, activeFlightBoardId);
+    if (!board) {
+      setFlightBoards([createFlightBoard(DEFAULT_FLIGHT_BOARD_NAME, [])]);
+      return [];
+    }
 
-      if (!activeId) {
-        const fallbackBoard = createFlightBoard(DEFAULT_FLIGHT_BOARD_NAME, []);
-        resolvedEntries = [];
-        return [fallbackBoard];
-      }
-
-      return current.map((board) => {
-        if (board.id !== activeId) {
-          return board;
-        }
-
-        const nextEntries =
-          typeof nextEntriesOrUpdater === "function"
-            ? nextEntriesOrUpdater(board.entries || [])
-            : nextEntriesOrUpdater;
-        resolvedEntries = Array.isArray(nextEntries) ? nextEntries : [];
-        return {
-          ...board,
-          entries: resolvedEntries
-        };
-      });
-    });
-    return resolvedEntries;
+    const updated = typeof nextEntriesOrUpdater === "function"
+      ? nextEntriesOrUpdater(board.entries || [])
+      : nextEntriesOrUpdater;
+    const entries = Array.isArray(updated) ? updated : [];
+    if (entries !== board.entries) replaceBoard(boards, { ...board, entries });
+    return entries;
   }
 
   function handleSimBriefTypeChange(boardEntryId, nextType) {
@@ -253,16 +251,11 @@ export function useFlightBoards({
     const selectedAircraft = selectedCustomAirframe?.internalId
       ? rawSelection
       : getAircraftDisplayName(rawSelection);
-    const nextFlightBoard = flightBoard.map((entry) =>
+    const nextFlightBoard = updateActiveFlightBoardEntries((entries) => entries.map((entry) =>
       entry.boardEntryId === boardEntryId
-        ? {
-            ...entry,
-            selectedAircraft,
-            simbriefSelectedType: ""
-          }
+        ? { ...entry, selectedAircraft, simbriefSelectedType: "" }
         : entry
-    );
-    updateActiveFlightBoardEntries(nextFlightBoard);
+    ));
 
     const updatedEntry =
       nextFlightBoard.find((entry) => entry.boardEntryId === boardEntryId) || null;
@@ -556,45 +549,24 @@ export function useFlightBoards({
         }).catch(() => {});
       }
 
-      let didAddTourRow = false;
-      setFlightBoards((current) => {
-        const activeId =
-          activeFlightBoardId && current.some((board) => board.id === activeFlightBoardId)
-            ? activeFlightBoardId
-            : current[0]?.id;
+      const boards = getFlightBoards();
+      const board = findActiveBoard(boards, activeFlightBoardId);
+      if (!board) return false;
 
-        if (!activeId) {
-          return current;
-        }
+      const entries = Array.isArray(board.entries) ? board.entries : [];
+      const label = nextBoardEntry.flightCode || nextBoardEntry.route;
+      if (entries.some((entry) =>
+        entry.isTourFlight &&
+        String(entry.tourPath || "").trim() === String(nextBoardEntry.tourPath || "").trim() &&
+        String(entry.tourRowId || "").trim() === String(nextBoardEntry.tourRowId || "").trim()
+      )) {
+        announceBoardAdd("duplicate", label, board.name);
+        return false;
+      }
 
-        return current.map((board) => {
-          if (board.id !== activeId) {
-            return board;
-          }
-
-          const currentEntries = Array.isArray(board.entries) ? board.entries : [];
-          if (
-            currentEntries.some(
-              (entry) =>
-                entry.isTourFlight &&
-                String(entry.tourPath || "").trim() ===
-                  String(nextBoardEntry.tourPath || "").trim() &&
-                String(entry.tourRowId || "").trim() ===
-                  String(nextBoardEntry.tourRowId || "").trim()
-            )
-          ) {
-            return board;
-          }
-
-          didAddTourRow = true;
-          return {
-            ...board,
-            name: currentEntries.length === 0 ? nextTourBoardName : board.name,
-            entries: [...currentEntries, nextBoardEntry]
-          };
-        });
-      });
-      if (didAddTourRow && isDevToolsEnabled) {
+      const name = entries.length ? board.name : nextTourBoardName;
+      replaceBoard(boards, { ...board, name, entries: [...entries, nextBoardEntry] });
+      if (isDevToolsEnabled) {
         logAppEvent("tour-row-added-to-board", {
           boardEntryId: nextBoardEntry.boardEntryId,
           tourRowId: nextBoardEntry.tourRowId,
@@ -608,16 +580,7 @@ export function useFlightBoards({
         }).catch(() => {});
       }
 
-      announceBoardAdd(
-        didAddTourRow ? "added" : "duplicate",
-        nextBoardEntry.flightCode || nextBoardEntry.route,
-        activeFlightBoard?.name
-      );
-
-      if (!didAddTourRow) {
-        return false;
-      }
-
+      announceBoardAdd("added", label, name);
       if (isScheduleCurrent === false) {
         onOpenStaleScheduleBlocked?.();
       }
@@ -630,61 +593,53 @@ export function useFlightBoards({
       return false;
     }
 
-    const alreadyOnBoard = flightBoard.some((entry) => entry.linkedFlightId === flightId);
-    let didAddFlightRow = false;
-    updateActiveFlightBoardEntries((current) => {
-      if (current.some((entry) => entry.linkedFlightId === flightId)) {
-        return current;
-      }
+    const boards = getFlightBoards();
+    const board = findActiveBoard(boards, activeFlightBoardId);
+    if (!board) {
+      setFlightBoards([createFlightBoard(DEFAULT_FLIGHT_BOARD_NAME, [])]);
+      return false;
+    }
+    const entries = board.entries || [];
+    if (entries.some((entry) => entry.linkedFlightId === flightId)) {
+      announceBoardAdd("duplicate", matchedFlight.flightCode, board.name);
+      return false;
+    }
+    replaceBoard(boards, { ...board, entries: [...entries, buildBoardEntryFromFlight(matchedFlight)] });
+    announceBoardAdd("added", matchedFlight.flightCode, board.name);
 
-      didAddFlightRow = true;
-      return [...current, buildBoardEntryFromFlight(matchedFlight)];
-    });
-
-    announceBoardAdd(
-      didAddFlightRow || !alreadyOnBoard ? "added" : "duplicate",
-      matchedFlight.flightCode,
-      activeFlightBoard?.name
-    );
-
-    if (didAddFlightRow && isScheduleCurrent === false) {
+    if (isScheduleCurrent === false) {
       onOpenStaleScheduleBlocked?.();
     }
-
-    return didAddFlightRow;
+    return true;
   }
 
   function handleCompleteTourFlight(boardEntryId) {
-    const entry = flightBoard.find((item) => item.boardEntryId === boardEntryId);
+    const board = findActiveBoard(getFlightBoards(), activeFlightBoardId);
+    const entry = board?.entries?.find((item) => item.boardEntryId === boardEntryId);
     if (!entry) {
       return;
     }
 
     const isCurrentlyCompleted = Boolean(entry.isCompleted);
-    let nextCompletionOrder = null;
+    const completedAt = isCurrentlyCompleted ? null : new Date().toISOString();
 
     updateActiveFlightBoardEntries((current) => {
       if (!current.length) {
         return current;
       }
 
-      if (!isCurrentlyCompleted) {
-        nextCompletionOrder =
-          current.reduce((maxOrder, currentEntry) => {
-            const order = Number(currentEntry?.completionOrder);
-            return currentEntry?.isCompleted && Number.isFinite(order)
-              ? Math.max(maxOrder, order)
-              : maxOrder;
-          }, 0) + 1;
-      }
+      const nextCompletionOrder = isCurrentlyCompleted ? null : current.reduce((maxOrder, currentEntry) => {
+        const order = Number(currentEntry?.completionOrder);
+        return currentEntry?.isCompleted && Number.isFinite(order) ? Math.max(maxOrder, order) : maxOrder;
+      }, 0) + 1;
 
       return current.map((currentEntry) =>
         currentEntry.boardEntryId === boardEntryId
           ? {
               ...currentEntry,
               isCompleted: !isCurrentlyCompleted,
-              completedAt: !isCurrentlyCompleted ? new Date().toISOString() : null,
-              completionOrder: !isCurrentlyCompleted ? nextCompletionOrder : null
+              completedAt,
+              completionOrder: nextCompletionOrder
             }
           : currentEntry
       );
@@ -726,7 +681,7 @@ export function useFlightBoards({
             ...currentTourProgress,
             [entry.tourRowId]: {
               completed: true,
-              completedAt: new Date().toISOString(),
+              completedAt,
               completionOrder: nextTourCompletionOrder,
               source: "manual"
             }
@@ -737,11 +692,12 @@ export function useFlightBoards({
   }
 
   function handleRemoveFromFlightBoard(boardEntryId) {
-    const entryToRemove = flightBoard.find((entry) => entry.boardEntryId === boardEntryId) || null;
+    const boards = getFlightBoards();
+    const board = findActiveBoard(boards, activeFlightBoardId);
+    const entryToRemove = board?.entries?.find((entry) => entry.boardEntryId === boardEntryId);
+    if (!entryToRemove) return false;
 
-    updateActiveFlightBoardEntries((current) =>
-      current.filter((entry) => entry.boardEntryId !== boardEntryId)
-    );
+    replaceBoard(boards, { ...board, entries: board.entries.filter((entry) => entry.boardEntryId !== boardEntryId) });
     setExpandedBoardFlightId?.((current) => (current === boardEntryId ? null : current));
 
     if (entryToRemove?.isTourFlight && entryToRemove.tourPath && entryToRemove.tourRowId) {
@@ -778,34 +734,31 @@ export function useFlightBoards({
     if (String(simBriefDispatchStateRef?.current?.flightId || "").trim() === boardEntryId) {
       clearSimBriefDispatchState();
     }
+
+    announce(`${entryToRemove.flightCode || "Flight"} removed from ${board.name}.`);
+    return true;
   }
 
+  // Keyboard buttons and dragging commit the same move against the latest entries.
   function handleReorderFlightBoard(sourceBoardEntryId, targetBoardEntryId, position = "before") {
     if (!sourceBoardEntryId || !targetBoardEntryId || sourceBoardEntryId === targetBoardEntryId) {
-      return;
+      return null;
     }
+    const boards = getFlightBoards();
+    const board = findActiveBoard(boards, activeFlightBoardId);
+    const entries = board?.entries || [];
+    const sourceIndex = entries.findIndex((entry) => entry.boardEntryId === sourceBoardEntryId);
+    const targetIndex = entries.findIndex((entry) => entry.boardEntryId === targetBoardEntryId);
+    if (sourceIndex < 0 || targetIndex < 0) return null;
 
-    updateActiveFlightBoardEntries((current) => {
-      const sourceIndex = current.findIndex((entry) => entry.boardEntryId === sourceBoardEntryId);
-      const targetIndex = current.findIndex((entry) => entry.boardEntryId === targetBoardEntryId);
+    const insertionIndex = targetIndex + (position === "after" ? 1 : 0) - (sourceIndex < targetIndex ? 1 : 0);
+    if (insertionIndex === sourceIndex) return null;
 
-      if (sourceIndex < 0 || targetIndex < 0 || sourceIndex === targetIndex) {
-        return current;
-      }
-
-      const nextFlightBoard = [...current];
-      const [movedEntry] = nextFlightBoard.splice(sourceIndex, 1);
-      const adjustedTargetIndex =
-        position === "after"
-          ? targetIndex > sourceIndex
-            ? targetIndex
-            : targetIndex + 1
-          : targetIndex > sourceIndex
-            ? targetIndex - 1
-            : targetIndex;
-      nextFlightBoard.splice(adjustedTargetIndex, 0, movedEntry);
-      return nextFlightBoard;
-    });
+    const nextEntries = [...entries];
+    const [entry] = nextEntries.splice(sourceIndex, 1);
+    nextEntries.splice(insertionIndex, 0, entry);
+    replaceBoard(boards, { ...board, entries: nextEntries });
+    return { position: insertionIndex + 1, total: nextEntries.length };
   }
 
   async function applyRepairMatch(boardEntryId, repairedFlight) {

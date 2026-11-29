@@ -140,13 +140,14 @@ function PinnedSelectedSection({
   );
 }
 
-function CenteredFilterOverlay({ children, onClick, compact = false }) {
+function CenteredFilterOverlay({ children, onClick, compact = false, viewport = false }) {
   return (
     <div
       className={cn(
-        "absolute inset-0 z-[60] flex min-h-full w-full justify-center p-4 bp-1024:p-3",
+        "inset-0 z-[60] flex min-h-full w-full justify-center p-4 bp-1024:p-3",
+        viewport ? "fixed" : "absolute",
         modalBackdropClassName,
-        compact ? "items-start overflow-y-auto" : "items-center overflow-hidden"
+        compact ? "items-start overflow-y-auto" : "items-center-safe overflow-y-auto"
       )}
       role="presentation"
       onClick={onClick}
@@ -214,15 +215,13 @@ export function SearchableSelect({
     compact: false,
     panelMaxHeight: null,
     optionsMaxHeight: null,
-    popoverStyle: null,
-    portalTarget: null,
-    positionMode: "fixed"
+    popoverStyle: null
   });
   const isPopover = presentation === "popover";
   const isAnchoredPopover = presentation === "anchored";
   void filterQuery;
   // Portal into the nearest local host so popovers stay aligned with the control's workspace column.
-  const overlayHost =
+  const workspaceHost =
     typeof document !== "undefined"
       ? rootRef.current?.closest('[data-flight-board="true"]') ||
         rootRef.current?.closest('[data-overlay-host="true"]') ||
@@ -231,9 +230,12 @@ export function SearchableSelect({
         rootRef.current?.closest(".filter-bar") ||
         null
       : null;
-  // Fall back to document.body so opening the select never tries to portal into a null container.
-  const portalTarget =
-    overlayLayout.portalTarget || overlayHost || (typeof document !== "undefined" ? document.body : null);
+  // A viewport-positioned popup belongs to the dialog in the DOM, even when its trigger scrolls.
+  const modalPanel = rootRef.current?.closest('[aria-modal="true"]');
+  const overlayHost = !isAnchoredPopover && (!modalPanel || modalPanel.contains(workspaceHost))
+    ? workspaceHost
+    : null;
+  const portalTarget = overlayHost || modalPanel || (typeof document !== "undefined" ? document.body : null);
 
   useEffect(() => {
     if (disabled) {
@@ -246,14 +248,7 @@ export function SearchableSelect({
       return undefined;
     }
 
-    function handleKeyDown(event) {
-      if (event.key === "Escape") {
-        setIsOpen(false);
-      }
-    }
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
+    return undefined;
   }, [disabled, isOpen]);
 
   useEffect(() => {
@@ -289,7 +284,8 @@ export function SearchableSelect({
           const target =
             (options && [...options].find((option) => option.getAttribute("aria-pressed") === "true")) ||
             options?.[0] ||
-            panelRef.current?.querySelector("button, input");
+            panelRef.current?.querySelector("button:not([disabled]), input:not([disabled])") ||
+            panelRef.current;
           target?.focus();
         });
         return () => cancelAnimationFrame(frame);
@@ -326,24 +322,34 @@ export function SearchableSelect({
     options[Math.max(0, Math.min(options.length - 1, targets[event.key]))]?.focus();
   }
 
-  // Keeps Tab inside the open panel; Escape (handled above) or Close leaves it.
+  // Consume Escape before it reaches the containing modal. Tab wraps within the popup.
   function handlePanelKeyDown(event) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) setIsOpen(false);
+      return;
+    }
     if (event.key !== "Tab") {
       return;
     }
     const focusable = [...(panelRef.current?.querySelectorAll("button:not([disabled]), input:not([disabled])") || [])];
     if (!focusable.length) {
+      event.preventDefault();
       return;
     }
     const first = focusable[0];
     const last = focusable[focusable.length - 1];
-    if (event.shiftKey && document.activeElement === first) {
+    const current = document.activeElement;
+    if (!focusable.includes(current) || current === (event.shiftKey ? first : last)) {
       event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first.focus();
+      (event.shiftKey ? last : first).focus();
     }
+  }
+
+  function closeOnBackdropClick(event) {
+    event.stopPropagation();
+    setIsOpen(false);
   }
 
   // Keep dropdown search results driven by the local search box only.
@@ -442,9 +448,7 @@ export function SearchableSelect({
         compact: false,
         panelMaxHeight: null,
         optionsMaxHeight: null,
-        popoverStyle: null,
-        portalTarget: typeof document !== "undefined" ? document.body : null,
-        positionMode: "fixed"
+        popoverStyle: null
       });
       return undefined;
     }
@@ -467,7 +471,7 @@ export function SearchableSelect({
         const verticalGap = 6;
         const viewportWidth = window.innerWidth;
         const viewportHeight = window.innerHeight;
-        const availableWidth = Math.max(viewportWidth - viewportPadding * 2, 320);
+        const availableWidth = Math.max(0, viewportWidth - viewportPadding * 2);
         const panelWidth = Math.min(Math.max(triggerRect.width, 240), availableWidth);
         let left = triggerRect.left;
 
@@ -479,19 +483,21 @@ export function SearchableSelect({
           left = viewportPadding;
         }
 
-        const panelHeight = Math.max(panelRect.height, 0);
-        const availableBelow = Math.max(viewportHeight - triggerRect.bottom - viewportPadding, 220);
-        const availableAbove = Math.max(triggerRect.top - viewportPadding, 220);
-        const openAbove = panelHeight > availableBelow && availableAbove > availableBelow;
-        const top = openAbove
-          ? Math.max(triggerRect.top - verticalGap - panelHeight, viewportPadding)
-          : triggerRect.bottom + verticalGap;
-        const availableHeight = openAbove ? availableAbove : availableBelow;
         const panelChromeHeight = Math.max(panelRect.height - optionsRect.height, 0);
-        const nextOptionsMaxHeight = Math.max(
-          Math.min(availableHeight - panelChromeHeight, optionsRect.height),
-          140
-        );
+        const availableBelow = Math.max(0, viewportHeight - triggerRect.bottom - viewportPadding - verticalGap);
+        const availableAbove = Math.max(0, triggerRect.top - viewportPadding - verticalGap);
+        const optionListLimit = searchable ? Math.min(viewportHeight * 0.58, 460) : Math.min(viewportHeight * 0.56, 420);
+        const desiredOptionHeight = Math.min(optionsRef.current.scrollHeight, optionListLimit);
+        const desiredHeight = panelChromeHeight + desiredOptionHeight;
+        const openAbove = desiredHeight > availableBelow && availableAbove > availableBelow;
+        const spaceAtAnchor = openAbove ? availableAbove : availableBelow;
+        // Short viewports can place the picker over the trigger so the option list stays usable.
+        const fitsAtAnchor = spaceAtAnchor >= Math.min(desiredHeight, panelChromeHeight + 96);
+        const availableHeight = fitsAtAnchor ? spaceAtAnchor : viewportHeight - viewportPadding * 2;
+        const top = !fitsAtAnchor ? viewportPadding : openAbove
+          ? triggerRect.top - verticalGap - Math.min(desiredHeight, availableHeight)
+          : triggerRect.bottom + verticalGap;
+        const nextOptionsMaxHeight = Math.max(0, Math.min(desiredOptionHeight, availableHeight - panelChromeHeight));
 
         setOverlayLayout({
           compact: false,
@@ -501,9 +507,7 @@ export function SearchableSelect({
             left: `${left}px`,
             top: `${top}px`,
             width: `${panelWidth}px`
-          },
-          portalTarget: typeof document !== "undefined" ? document.body : null,
-          positionMode: "fixed"
+          }
         });
         return;
       }
@@ -522,9 +526,7 @@ export function SearchableSelect({
         compact: isSmallViewport && panelRect.height > availableHeight,
         panelMaxHeight: availableHeight,
         optionsMaxHeight: nextOptionsMaxHeight,
-        popoverStyle: null,
-        portalTarget: overlayHost,
-        positionMode: "absolute"
+        popoverStyle: null
       });
     }
 
@@ -781,6 +783,9 @@ export function SearchableSelect({
         )}
         type="button"
           onClick={() => !disabled && setIsOpen((current) => !current)}
+          onKeyDown={(event) => {
+            if (isOpen && event.key === "Escape") handlePanelKeyDown(event);
+          }}
           disabled={disabled}
           aria-labelledby={`${labelId} ${valueId}`}
           aria-haspopup="dialog"
@@ -832,7 +837,7 @@ export function SearchableSelect({
       {isOpen && portalTarget
         ? createPortal(
             isAnchoredPopover ? (
-              <AnchoredFilterOverlay onClick={() => setIsOpen(false)}>
+              <AnchoredFilterOverlay onClick={closeOnBackdropClick}>
                 <Panel
                   ref={panelRef}
                   className={cn(
@@ -840,6 +845,7 @@ export function SearchableSelect({
                     dropdownPanelClassName
                   )}
                   role="dialog"
+                  tabIndex={-1}
                   aria-modal="false"
                   aria-label={`Select ${label}`}
                   onClick={(event) => event.stopPropagation()}
@@ -855,7 +861,7 @@ export function SearchableSelect({
                 </Panel>
               </AnchoredFilterOverlay>
             ) : (
-              <CenteredFilterOverlay compact={overlayLayout.compact} onClick={() => setIsOpen(false)}>
+              <CenteredFilterOverlay compact={overlayLayout.compact} viewport={!overlayHost} onClick={closeOnBackdropClick}>
                 <Panel
                   ref={panelRef}
                   className={cn(
@@ -864,7 +870,8 @@ export function SearchableSelect({
                       : `${modalPanelClassName} relative z-[61] w-[min(640px,calc(100%-2rem))] max-h-full overflow-hidden border-2 border-[rgba(160,180,202,0.52)] p-5 dark:border-[color:var(--surface-border)] bp-1024:w-[min(560px,calc(100%-1.5rem))] bp-1024:p-4`
                   )}
                   role="dialog"
-                  aria-modal={overlayHost ? "false" : "true"}
+                  tabIndex={-1}
+                  aria-modal={overlayHost || modalPanel ? "false" : "true"}
                   aria-label={`Select ${label}`}
                   onClick={(event) => event.stopPropagation()}
                   onKeyDown={handlePanelKeyDown}

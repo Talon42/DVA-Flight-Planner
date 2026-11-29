@@ -43,6 +43,8 @@ export default function DetailsFlightBoardRenameModal({
           </div>
           <input
             ref={renameInputRef}
+            data-autofocus=""
+            aria-label="Board name"
             className={fieldInputClassName}
             type="text"
             value={renameDraft}

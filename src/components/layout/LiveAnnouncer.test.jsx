@@ -33,4 +33,23 @@ describe("LiveAnnouncer", () => {
     render(<LiveAnnouncer />);
     expect(document.querySelector("[data-a11y-live]").parentElement).toBe(document.body);
   });
+
+  it("keeps the latest status and cancels pending timers when the listener unmounts", () => {
+    vi.useFakeTimers();
+    const { unmount } = render(<LiveAnnouncer />);
+    const status = document.querySelector('[role="status"]');
+    act(() => {
+      announce("Earlier flight count");
+      vi.advanceTimersByTime(25);
+      announce("Latest flight count");
+      announce("Latest flight count");
+      vi.advanceTimersByTime(26);
+    });
+    expect(status.textContent).toBe("");
+    act(() => vi.advanceTimersByTime(24));
+    expect(status.textContent).toBe("Latest flight count");
+    act(() => announce("Status at unmount"));
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
 });

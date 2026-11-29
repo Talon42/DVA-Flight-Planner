@@ -20,13 +20,13 @@ export default function DutyScheduleStatus({ dutyBuildWarning, onClearDutyBuildW
 // closes on Escape and returns focus to Generate Schedule (WCAG 2.4.3, 4.1.3).
 function DutyScheduleWarningDialog({ dutyBuildWarning, onClose: onClearDutyBuildWarning }) {
   const backdropRef = useRef(null);
-  useModalFocus(backdropRef, { onEscape: onClearDutyBuildWarning });
+  useModalFocus(backdropRef, { onEscape: onClearDutyBuildWarning, layer: 0 });
 
   return (
     <div
       ref={backdropRef}
       role="presentation"
-      className={cn("absolute inset-0 z-20 grid place-items-center px-4 py-4", modalBackdropClassName)}
+      className={cn("absolute inset-0 z-20 grid place-items-center-safe overflow-auto px-4 py-4", modalBackdropClassName)}
       onClick={onClearDutyBuildWarning}
     >
       <Panel

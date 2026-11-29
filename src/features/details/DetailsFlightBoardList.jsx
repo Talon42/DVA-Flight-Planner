@@ -142,7 +142,7 @@ export default function DetailsFlightBoardList({
                     size="sm"
                     data-move-up={flight.boardEntryId}
                     disabled={index === 0}
-                    onClick={() => onMoveBoardFlight?.(flight.boardEntryId, -1, "data-move-up")}
+                    onClick={() => onMoveBoardFlight?.(flight.boardEntryId, -1, "[data-move-up]")}
                   >
                     Move up
                   </Button>
@@ -151,7 +151,7 @@ export default function DetailsFlightBoardList({
                     size="sm"
                     data-move-down={flight.boardEntryId}
                     disabled={index === visibleShortlist.length - 1}
-                    onClick={() => onMoveBoardFlight?.(flight.boardEntryId, 1, "data-move-down")}
+                    onClick={() => onMoveBoardFlight?.(flight.boardEntryId, 1, "[data-move-down]")}
                   >
                     Move down
                   </Button>

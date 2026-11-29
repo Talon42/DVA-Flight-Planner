@@ -1,7 +1,7 @@
 // Shared announcer for status messages (WCAG 4.1.3). <LiveAnnouncer /> (mounted once in AppShell)
 // subscribes to these messages and renders them in polite and assertive live regions.
 export const announcerListeners = new Set();
-let lastMessage = { text: "", at: 0 };
+let lastMessage = null;
 
 /**
  * Speaks a status message to screen reader users without moving focus.
@@ -10,18 +10,18 @@ let lastMessage = { text: "", at: 0 };
  */
 export function announce(message, { assertive = false } = {}) {
   const text = String(message ?? "").trim();
-  if (!text) {
+  if (!text || !announcerListeners.size) {
     return;
   }
 
   const now = Date.now();
-  if (text === lastMessage.text && now - lastMessage.at < 1000) {
+  if (text === lastMessage?.text && assertive === lastMessage.assertive && now - lastMessage.at < 1000) {
     return;
   }
-  lastMessage = { text, at: now };
+  lastMessage = { text, assertive, at: now };
 
   for (const listener of announcerListeners) {
-    listener({ text, assertive, id: now });
+    listener({ text, assertive });
   }
 }
 

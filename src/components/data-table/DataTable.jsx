@@ -1,4 +1,4 @@
-import { forwardRef, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { forwardRef, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { FixedSizeList as List } from "react-window";
 import TableHeader from "./TableHeader";
 import TableRow from "./TableRow";
@@ -31,7 +31,7 @@ function getDefaultRowId(row) {
 }
 
 function getVirtualizedRowKey(index, data) {
-  return data.getRowId(data.rows[index]) || index;
+  return data.getRowId(data.rows[index]) ?? index;
 }
 
 const TableListOuter = forwardRef(function TableListOuter(props, ref) {
@@ -113,10 +113,14 @@ export default function DataTable({
   rowActionHint = ""
 }) {
   const tableRef = useRef(null);
+  const regionRef = useRef(null);
   const listRef = useRef(null);
   const hintId = useId();
-  const [activeRowIndex, setActiveRowIndex] = useState(0);
-  const pendingFocusIndexRef = useRef(null);
+  const [activeRow, setActiveRow] = useState(null);
+  const [renderedRange, setRenderedRange] = useState(null);
+  const pendingFocusRef = useRef(null);
+  const rowHadFocusRef = useRef(false);
+  const previousRowsRef = useRef(rows);
   const [availableWidth, setAvailableWidth] = useState(0);
   // Uses the measured table width when available so label presets follow the panel, not the window.
   const tableLayoutWidth = availableWidth || viewportWidth;
@@ -161,62 +165,69 @@ export default function DataTable({
   const [listHeight, setListHeight] = useState(320);
   const [headerScrollbarOffset, setHeaderScrollbarOffset] = useState(0);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     setVisibleRowCount(Math.min(rows.length, initialVisibleRows));
   }, [rows.length, firstRowId, lastRowId, initialVisibleRows]);
 
-  // Keep the single tabbable row inside the current result set when filters shrink it.
-  useEffect(() => {
-    setActiveRowIndex((current) => Math.max(0, Math.min(current, rows.length - 1)));
-  }, [rows.length]);
+  const rememberedIndex = useMemo(() => {
+    if (!activeRow) return -1;
+    const row = rows[activeRow.index];
+    return row && getRowId(row) === activeRow.id
+      ? activeRow.index
+      : rows.findIndex((candidate) => getRowId(candidate) === activeRow.id);
+  }, [activeRow, getRowId, rows]);
+  const firstVisibleIndex = virtualized
+    ? Math.min(renderedRange?.visibleStartIndex ?? 0, Math.max(0, Math.min(rows.length, visibleRowCount) - 1))
+    : 0;
+  const activeRowIndex = rememberedIndex >= 0 && (!virtualized || (
+    rememberedIndex >= (renderedRange?.overscanStartIndex ?? 0) &&
+    rememberedIndex <= (renderedRange?.overscanStopIndex ?? 0) &&
+    rememberedIndex < visibleRowCount
+  )) ? rememberedIndex : firstVisibleIndex;
 
-  // Moves keyboard focus to a row, paging it into the rendered window first when needed.
+  const focusMountedRow = useCallback((index) => {
+    const node = tableRef.current?.querySelector(`[data-row-index="${index}"]`);
+    if (!node) return false;
+    pendingFocusRef.current = null;
+    node.focus();
+    return true;
+  }, []);
+
   const focusRow = useCallback(
     (index) => {
-      if (!rows.length) {
-        return;
-      }
-
+      if (!rows.length) return;
       const nextIndex = Math.max(0, Math.min(index, rows.length - 1));
-      setVisibleRowCount((current) => Math.max(current, Math.min(rows.length, nextIndex + 1 + visibleRowThreshold)));
-      setActiveRowIndex(nextIndex);
-      pendingFocusIndexRef.current = nextIndex;
-      listRef.current?.scrollToItem?.(nextIndex);
+      pendingFocusRef.current = { rows, index: nextIndex };
+      setActiveRow({ index: nextIndex, id: getRowId(rows[nextIndex]) });
+      if (virtualized) {
+        setVisibleRowCount((current) => Math.max(current, Math.min(rows.length, nextIndex + 1 + visibleRowThreshold)));
+      }
     },
-    [rows.length, visibleRowThreshold]
+    [getRowId, rows, virtualized, visibleRowThreshold]
   );
 
-  useEffect(() => {
-    const pendingIndex = pendingFocusIndexRef.current;
-
-    if (pendingIndex == null) {
-      return undefined;
+  useLayoutEffect(() => {
+    const rowsChanged = previousRowsRef.current !== rows;
+    previousRowsRef.current = rows;
+    if (pendingFocusRef.current?.rows !== rows) pendingFocusRef.current = null;
+    const pending = pendingFocusRef.current;
+    if (pending && (!virtualized || pending.index < visibleRowCount)) {
+      // React Window can scroll to the target only after the larger item count commits.
+      listRef.current?.scrollToItem(pending.index);
+      focusMountedRow(pending.index);
+      return;
     }
-
-    let attempts = 0;
-    let frame = 0;
-    const tryFocus = () => {
-      const rowNode = tableRef.current?.querySelector(`[data-row-index="${pendingIndex}"]`);
-
-      if (rowNode) {
-        pendingFocusIndexRef.current = null;
-        rowNode.focus();
-        return;
+    if (!pending && rowHadFocusRef.current && document.activeElement === document.body) {
+      if (!rows.length) {
+        rowHadFocusRef.current = false;
+        regionRef.current?.focus();
+      } else if (rowsChanged) {
+        focusRow(Math.max(0, rememberedIndex));
+      } else {
+        focusMountedRow(activeRowIndex);
       }
-
-      attempts += 1;
-      if (attempts < 10 && typeof requestAnimationFrame === "function") {
-        frame = requestAnimationFrame(tryFocus);
-      }
-    };
-
-    tryFocus();
-    return () => {
-      if (frame && typeof cancelAnimationFrame === "function") {
-        cancelAnimationFrame(frame);
-      }
-    };
-  }, [activeRowIndex, visibleRowCount]);
+    }
+  }, [activeRow, activeRowIndex, focusMountedRow, focusRow, rememberedIndex, renderedRange, rows, virtualized, visibleRowCount]);
 
   const handleRowNavigate = useCallback(
     (index, key) => {
@@ -240,8 +251,9 @@ export default function DataTable({
     [focusRow, listHeight, rowHeight, rows.length]
   );
 
-  const handleRowFocus = useCallback((index) => {
-    setActiveRowIndex(index);
+  const handleRowFocus = useCallback((index, id) => {
+    rowHadFocusRef.current = true;
+    setActiveRow((current) => current?.index === index && current.id === id ? current : { index, id });
   }, []);
 
   useEffect(() => {
@@ -291,7 +303,7 @@ export default function DataTable({
   }, [rows.length, viewportWidth, virtualized]);
 
   const visibleRows = useMemo(
-    () => rows.slice(0, visibleRowCount),
+    () => visibleRowCount < rows.length ? rows.slice(0, visibleRowCount) : rows,
     [rows, visibleRowCount]
   );
 
@@ -321,9 +333,14 @@ export default function DataTable({
     return () => window.removeEventListener("resize", updateHeaderScrollbarOffset);
   }, [listHeight, visibleRows.length, viewportWidth, virtualized]);
 
-  function handleItemsRendered({ visibleStopIndex }) {
+  function handleItemsRendered(range) {
+    setRenderedRange(range);
+    const pending = pendingFocusRef.current;
+    if (pending?.rows === rows && pending.index >= range.overscanStartIndex && pending.index <= range.overscanStopIndex) {
+      focusMountedRow(pending.index);
+    }
     if (
-      visibleStopIndex < visibleRowCount - visibleRowThreshold ||
+      range.visibleStopIndex < visibleRowCount - visibleRowThreshold ||
       visibleRowCount >= rows.length
     ) {
       return;
@@ -379,10 +396,19 @@ export default function DataTable({
     >
       {/* One horizontal viewport keeps header and body in lockstep, including keyboard focus scrolling. */}
       <div
+        ref={regionRef}
         className="app-scrollbar flex min-h-0 w-full min-w-0 flex-1 overflow-x-auto overflow-y-hidden focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]"
         role="region"
         aria-label={`${ariaLabel} columns`}
         tabIndex={0}
+        onFocus={(event) => {
+          if (!event.target.closest("[data-row-index]")) rowHadFocusRef.current = false;
+        }}
+        onBlur={(event) => {
+          if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) {
+            rowHadFocusRef.current = false;
+          }
+        }}
       >
         {rowActionHint ? (
           <p id={hintId} className="sr-only">

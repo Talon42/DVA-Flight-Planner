@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { useState } from "react";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import ModalBackdrop from "../layout/ModalBackdrop.jsx";
 import { SearchableMultiSelect } from "./SearchableSelect.jsx";
 
 const OPTIONS = [
@@ -52,7 +53,7 @@ describe("SearchableMultiSelect interactions", () => {
     fireEvent.click(screen.getByRole("button", { name: "Aircraft All" }));
     expect(screen.getByRole("dialog", { name: "Select Aircraft" })).toBeTruthy();
 
-    fireEvent.keyDown(window, { key: "Escape" });
+    fireEvent.keyDown(document.activeElement, { key: "Escape" });
 
     expect(screen.queryByRole("dialog", { name: "Select Aircraft" })).toBeNull();
     expect(screen.getByText("All")).toBeTruthy();
@@ -61,6 +62,45 @@ describe("SearchableMultiSelect interactions", () => {
 
 describe("SearchableMultiSelect accessibility", () => {
   afterEach(cleanup);
+
+  it.each(["anchored", "popover"])("keeps the %s portal interactive inside a modal", (presentation) => {
+    const closeModal = vi.fn();
+    const change = vi.fn();
+    render(
+      <ModalBackdrop onEscape={closeModal}>
+        <section role="dialog" aria-modal="true" aria-label="Settings">
+          <div className="overflow-hidden">
+            <SearchableMultiSelect
+              label="Aircraft" presentation={presentation} allowMultiple={false}
+              placeholder="Search aircraft" emptyLabel="No aircraft" options={OPTIONS}
+              selectedValues={[]} onChange={change}
+            />
+          </div>
+        </section>
+      </ModalBackdrop>
+    );
+    const trigger = screen.getByRole("button", { name: "Aircraft All" });
+    fireEvent.click(trigger);
+    const popup = within(screen.getByRole("dialog", { name: "Settings" })).getByRole("dialog", { name: "Select Aircraft" });
+    expect(popup.closest("[inert]")).toBeNull();
+    const first = popup.querySelector("button:not([disabled]), input");
+    const last = within(popup).getByRole("button", { name: "Charlie" });
+    expect(document.activeElement).toBe(within(popup).getByRole("searchbox"));
+    last.focus();
+    fireEvent.keyDown(last, { key: "Tab" });
+    expect(document.activeElement).toBe(first);
+    fireEvent.keyDown(first, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(last);
+    fireEvent.keyDown(last, { key: "Escape" });
+    expect(closeModal).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(trigger);
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole("button", { name: "Alpha" }));
+    expect(change).toHaveBeenCalledExactlyOnceWith(["A"]);
+    expect(document.activeElement).toBe(trigger);
+    fireEvent.keyDown(trigger, { key: "Escape" });
+    expect(closeModal).toHaveBeenCalledOnce();
+  });
 
   it("names the trigger from its label and value, and reports the popup state", () => {
     render(<StatefulMultiSelect />);

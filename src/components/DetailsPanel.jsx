@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Panel from "./ui/Panel";
 import DetailsFlightBoardHeader from "../features/details/DetailsFlightBoardHeader.jsx";
 import DetailsFlightBoardList from "../features/details/DetailsFlightBoardList.jsx";
@@ -72,6 +72,7 @@ export default function DetailsPanel({
   const pointerDragStateRef = useRef(null);
   const dropTargetRef = useRef({ boardEntryId: "", position: "before" });
   const suppressClickRef = useRef(false);
+  const pendingCardFocusRef = useRef(null);
   const [draggedBoardEntryId, setDraggedBoardEntryId] = useState("");
   const [dropTarget, setDropTarget] = useState({ boardEntryId: "", position: "before" });
   const [dragOverlay, setDragOverlay] = useState(null);
@@ -86,33 +87,30 @@ export default function DetailsPanel({
   );
   const isRenameModalOpen = Boolean(renamingBoard);
 
-  useEffect(() => {
-    if (!shortlistRef.current) {
+  useLayoutEffect(() => {
+    const pending = pendingCardFocusRef.current;
+    pendingCardFocusRef.current = null;
+    if (!pending || pending.boardId !== activeFlightBoardId) {
+      if (shortlistRef.current) shortlistRef.current.scrollTop = 0;
       return;
     }
 
-    shortlistRef.current.scrollTop = 0;
-  }, [shortlist]);
+    const card = itemRefs.current.get(pending.entryId);
+    const preferred = card?.querySelector(pending.selector);
+    const target = preferred && !preferred.disabled
+      ? preferred
+      : card?.querySelector("[data-reorder-handle]") ||
+        panelRef.current?.querySelector("[data-flight-board-heading]");
+    target?.focus();
+    target?.scrollIntoView?.({ block: "nearest" });
+  }, [activeFlightBoardId, shortlist]);
 
   useEffect(() => {
     if (!isRenameModalOpen) {
       return undefined;
     }
 
-    renameInputRef.current?.focus();
     renameInputRef.current?.select();
-
-    function handleKeyDown(event) {
-      if (event.key === "Escape") {
-        setRenamingBoardId("");
-        setRenameDraft("");
-      }
-    }
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      window.removeEventListener("keydown", handleKeyDown);
-    };
   }, [isRenameModalOpen]);
 
   useEffect(() => {
@@ -295,38 +293,30 @@ export default function DetailsPanel({
 
   // Keyboard and single-pointer alternative to dragging (WCAG 2.1.1, 2.5.7): moves an entry one
   // place up or down, keeps focus on the control that moved it, and announces the new position.
-  function handleMoveBoardFlight(boardEntryId, offset, focusSelector = "data-reorder-handle") {
+  function handleMoveBoardFlight(boardEntryId, offset, focusSelector = "[data-reorder-handle]") {
     const index = shortlist.findIndex((flight) => flight.boardEntryId === boardEntryId);
     const target = shortlist[index + offset];
-    if (index < 0 || !target) {
+    if (index < 0 || !target || draggedBoardEntryId) {
       return;
     }
 
-    onReorderFlightBoard?.(boardEntryId, target.boardEntryId, offset < 0 ? "before" : "after");
-    const moved = shortlist[index];
-    announce(`${moved.flightCode || "Flight"} moved to position ${index + offset + 1} of ${shortlist.length}.`);
-    window.requestAnimationFrame(() => {
-      const preferred = panelRef.current?.querySelector(`[${focusSelector}="${boardEntryId}"]`);
-      // A Move button that became disabled at the end of the list cannot hold focus; use the handle.
-      const fallback = panelRef.current?.querySelector(`[data-reorder-handle="${boardEntryId}"]`);
-      (preferred && !preferred.disabled ? preferred : fallback)?.focus();
-    });
+    const result = onReorderFlightBoard?.(boardEntryId, target.boardEntryId, offset < 0 ? "before" : "after");
+    if (!result) return;
+    pendingCardFocusRef.current = { boardId: activeFlightBoardId, entryId: boardEntryId, selector: focusSelector };
+    announce(`${shortlist[index].flightCode || "Flight"} moved to position ${result.position} of ${result.total}.`);
   }
 
   // Removing a card destroys the focused button; move focus to the next card (or the previous
   // one, or the board heading) so keyboard users keep their place (WCAG 2.4.3).
   function handleRemoveFromFlightBoard(boardEntryId) {
     const index = shortlist.findIndex((flight) => flight.boardEntryId === boardEntryId);
-    const removed = shortlist[index];
     const neighbor = shortlist[index + 1] || shortlist[index - 1] || null;
-    onRemoveFromFlightBoard?.(boardEntryId);
-    announce(`${removed?.flightCode || "Flight"} removed from the Flight Board.`);
-    window.requestAnimationFrame(() => {
-      const target = neighbor
-        ? panelRef.current?.querySelector(`[data-board-entry-trigger="${neighbor.boardEntryId}"]`)
-        : panelRef.current?.querySelector("[data-flight-board-heading]");
-      target?.focus();
-    });
+    if (index < 0 || !onRemoveFromFlightBoard?.(boardEntryId)) return;
+    pendingCardFocusRef.current = {
+      boardId: activeFlightBoardId,
+      entryId: neighbor?.boardEntryId,
+      selector: "[data-board-entry-trigger]"
+    };
   }
 
   function openRenameModal(board) {

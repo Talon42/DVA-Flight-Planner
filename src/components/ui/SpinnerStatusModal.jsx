@@ -1,6 +1,6 @@
-import { useEffect } from "react";
+import { useId, useRef } from "react";
 import Panel from "./Panel";
-import { announce } from "../layout/announcer";
+import { useModalFocus } from "../layout/useModalFocus";
 import SectionHeader from "./SectionHeader";
 import { cn } from "./cn";
 import { modalBackdropClassName } from "./patterns";
@@ -14,17 +14,15 @@ export default function SpinnerStatusModal({
   className = "",
   panelClassName = ""
 }) {
-  // A status region created together with its text is often not read; announce through the
-  // app-wide live region, which already exists in the page (WCAG 4.1.3).
-  const spokenText = [title, typeof description === "string" ? description : ""].filter(Boolean).join(". ");
-  useEffect(() => {
-    announce(spokenText);
-  }, [spokenText]);
+  const backdropRef = useRef(null);
+  const descriptionId = useId();
+  useModalFocus(backdropRef, { layer: 2 });
 
   return (
     <div
+      ref={backdropRef}
       className={cn(
-        "fixed inset-0 z-50 flex items-center justify-center overflow-auto px-4 bp-1024:px-3",
+        "fixed inset-0 z-50 flex items-center-safe justify-center overflow-auto px-4 data-[modal-active]:z-[90] bp-1024:px-3",
         modalBackdropClassName,
         className
       )}
@@ -38,14 +36,17 @@ export default function SpinnerStatusModal({
             "grid w-full gap-6 rounded-none bg-[var(--modal-shell-bg)] px-8 py-9 text-center shadow-none bp-1024:gap-5 bp-1024:px-7 bp-1024:py-8",
             panelClassName
           )}
-          role="status"
-          aria-live="polite"
-          aria-label={ariaLabel}
+          role="dialog"
+          aria-modal="true"
+          aria-label={ariaLabel || title}
+          aria-describedby={description ? descriptionId : undefined}
+          tabIndex={-1}
+          data-autofocus=""
         >
           <SectionHeader
             eyebrow={eyebrow}
             title={title}
-            description={description}
+            description={description ? <span id={descriptionId}>{description}</span> : undefined}
             className="!flex-col !items-center gap-2 text-center"
             bodyClassName="grid w-full justify-items-center text-center"
             titleClassName="text-[1.5rem] leading-[1.1] tracking-[-0.04em] bp-1024:text-[1.38rem]"

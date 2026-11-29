@@ -275,7 +275,7 @@ export default function GettingStartedModal({
 
   return (
     <GettingStartedModalErrorBoundary onSkip={handleSkip}>
-      <ModalBackdrop className="overflow-hidden">
+      <ModalBackdrop>
         <Panel
           as="section"
           padding="lg"
