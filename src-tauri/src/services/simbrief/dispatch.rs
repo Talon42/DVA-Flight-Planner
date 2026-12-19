@@ -563,14 +563,48 @@ fn is_simbrief_domain(url: &tauri::webview::Url) -> bool {
 fn is_simbrief_callback_url(url: &tauri::webview::Url) -> bool {
     matches!(url.scheme(), "http" | "https")
         && url
-            .domain()
-            .map(|domain| domain == "127.0.0.1" || domain.eq_ignore_ascii_case("localhost"))
+            // host_str, not domain(): Url::domain() is None for IP hosts like 127.0.0.1.
+            .host_str()
+            .map(|host| host == "127.0.0.1" || host.eq_ignore_ascii_case("localhost"))
             .unwrap_or(false)
         && url.path() == "/simbrief-callback"
 }
 
+// Navigraph's login page (identity.api.navigraph.com) offers "Continue with Google / Apple /
+// Microsoft". Each is a same-window link to /external?provider=..., which redirects the dispatch
+// window itself (not a popup) to the provider's sign-in pages. Observed 2026-12-18:
+//   google    -> accounts.google.com/o/oauth2/v2/auth -> accounts.google.com/v3/signin/accountchooser
+//                back to identity.api.navigraph.com/signin-google
+//   apple     -> appleid.apple.com/auth/authorize (form_post)
+//                back to identity.api.navigraph.com/apple-callback
+//   microsoft -> login.microsoftonline.com (inferred from msproxy=1&issuer=mso) -> login.live.com
+//                -> account.live.com/interrupt/... (seen after a passkey sign-in)
+//                back to identity.api.navigraph.com/signin-microsoft
+// Every callback lands on navigraph.com, which is_simbrief_domain already allows.
+const NAVIGRAPH_IDENTITY_PROVIDER_HOSTS: &[&str] = &[
+    "accounts.google.com",
+    "appleid.apple.com",
+    "login.microsoftonline.com",
+    "login.live.com",
+    // Microsoft account "interrupt" pages (e.g. /interrupt/credentialaction after a passkey sign-in).
+    "account.live.com",
+];
+
+fn is_identity_provider_url(url: &tauri::webview::Url) -> bool {
+    // Exact host match only: a suffix match would open the window to every Google/Apple/Microsoft site.
+    url.scheme() == "https"
+        && url
+            .domain()
+            .map(|domain| {
+                NAVIGRAPH_IDENTITY_PROVIDER_HOSTS
+                    .iter()
+                    .any(|host| domain.eq_ignore_ascii_case(host))
+            })
+            .unwrap_or(false)
+}
+
 fn is_allowed_simbrief_url(url: &tauri::webview::Url) -> bool {
-    is_simbrief_domain(url) || is_simbrief_callback_url(url)
+    is_simbrief_domain(url) || is_simbrief_callback_url(url) || is_identity_provider_url(url)
 }
 
 fn close_simbrief_dispatch_window_internal(app: &AppHandle) {
@@ -1767,6 +1801,7 @@ pub async fn start_simbrief_dispatch(
 
     let app_for_close = app.clone();
     let app_for_timeout = app.clone();
+    let app_for_navigation_log = app.clone();
 
     let window = WebviewWindowBuilder::new(
         &app,
@@ -1785,7 +1820,21 @@ pub async fn start_simbrief_dispatch(
             return true;
         }
 
-        is_allowed_simbrief_url(url)
+        let allowed = is_allowed_simbrief_url(url);
+        if !allowed {
+            // Blocked navigations are otherwise silent (the page just stops), so record the
+            // destination. Query strings are omitted because sign-in URLs carry state and codes.
+            append_simbrief_log(
+                &app_for_navigation_log,
+                &format!(
+                    "navigation-blocked url={}://{}{}",
+                    url.scheme(),
+                    url.host_str().unwrap_or(""),
+                    url.path()
+                ),
+            );
+        }
+        allowed
     })
     .build()
     .map_err(|error| {
@@ -1889,6 +1938,64 @@ mod tests {
         assert_eq!(value["staticId"], "FP_TEST_1");
         assert_eq!(value["outputPage"], outputpage);
         assert_eq!(value["pilotId"], "1234567");
+    }
+
+    fn allowed(raw: &str) -> bool {
+        is_allowed_simbrief_url(&tauri::webview::Url::parse(raw).expect("test url"))
+    }
+
+    #[test]
+    fn dispatch_window_allows_simbrief_navigraph_and_callback() {
+        assert!(allowed("https://www.simbrief.com/ofp/ofp.loader.api.php"));
+        assert!(allowed("https://identity.api.navigraph.com/login"));
+        assert!(allowed(
+            "https://identity.api.navigraph.com/signin-google?code=x"
+        ));
+        assert!(allowed("http://127.0.0.1:43123/simbrief-callback"));
+    }
+
+    #[test]
+    fn dispatch_window_allows_navigraph_identity_providers() {
+        // Google: the OAuth entry point and the account chooser it redirects to.
+        assert!(allowed(
+            "https://accounts.google.com/o/oauth2/v2/auth?client_id=x"
+        ));
+        assert!(allowed(
+            "https://accounts.google.com/v3/signin/accountchooser?client_id=x"
+        ));
+        // Apple
+        assert!(allowed(
+            "https://appleid.apple.com/auth/authorize?client_id=x"
+        ));
+        // Microsoft (consumer accounts)
+        assert!(allowed(
+            "https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize"
+        ));
+        assert!(allowed(
+            "https://login.live.com/oauth20_authorize.srf?client_id=x"
+        ));
+        // Observed after a Windows Hello passkey sign-in.
+        assert!(allowed(
+            "https://account.live.com/interrupt/credentialaction"
+        ));
+    }
+
+    #[test]
+    fn dispatch_window_blocks_lookalike_and_insecure_provider_urls() {
+        assert!(!allowed("http://accounts.google.com/o/oauth2/v2/auth"));
+        assert!(!allowed("http://appleid.apple.com/auth/authorize"));
+        assert!(!allowed(
+            "https://accounts.google.com.evil.example/o/oauth2/v2/auth"
+        ));
+        assert!(!allowed("https://evilaccounts.google.com/"));
+        assert!(!allowed(
+            "https://appleid.apple.com.evil.example/auth/authorize"
+        ));
+        assert!(!allowed("https://login.live.com.evil.example/"));
+        assert!(!allowed("https://www.google.com/search?q=simbrief"));
+        assert!(!allowed("https://www.apple.com/"));
+        assert!(!allowed("https://www.microsoft.com/"));
+        assert!(!allowed("https://evil.example.com/"));
     }
 
     #[test]
